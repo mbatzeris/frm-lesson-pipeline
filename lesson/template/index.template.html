@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+__CSS__
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">__MARK__</span>
+    <div class="brand-txt">
+      <div class="brand-title">__BRAND_TITLE__</div>
+      <div class="brand-sub">__BRAND_SUB__</div>
+    </div>
+  </div>
+  <div class="topbar-spacer"></div>
+  <div class="progress-wrap">
+    <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+    <span class="progress-label" id="progressLabel">0%</span>
+  </div>
+</header>
+
+<nav class="stages" id="nav" aria-label="Lesson stages"></nav>
+
+<div class="shell">
+  <aside class="rail" id="rail"></aside>
+  <main id="panel">
+    <section class="stage" data-stage="diagnose" id="s-diagnose"></section>
+    <section class="stage" data-stage="learn" id="s-learn"></section>
+    <section class="stage" data-stage="lab" id="s-lab"></section>
+    <section class="stage" data-stage="apply" id="s-apply"></section>
+    <section class="stage" data-stage="drill" id="s-drill"></section>
+    <section class="stage" data-stage="mastery" id="s-mastery"></section>
+  </main>
+</div>
+
+<script>
+window.LESSON = { pack: __DATA__ };
+</script>
+<script>
+__CORE__
+</script>
+<script>
+__UICORE__
+</script>
+<script>
+__UISTAGES__
+</script>
+</body>
+</html>

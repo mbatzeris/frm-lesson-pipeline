@@ -1,0 +1,12 @@
+# Nothing generated is tracked.
+outputs/
+__pycache__/
+*.pyc
+
+# OS noise
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.DS_Store
+~$*
+*.tmp

@@ -1,0 +1,508 @@
+{
+ "schema": "frm-lesson-pack/1",
+ "curriculum": {
+  "exam_year": 2026,
+  "level": "FRM Part II",
+  "provider": "Synthetic fixture",
+  "edition": "TEST DATA — not a real reading"
+ },
+ "reading": {
+  "key": "fixture-2026-fx1",
+  "title": "Fixture: Haircut Ladders (test data)",
+  "provider_reading": 99,
+  "provider_chapter": null,
+  "official_id": null,
+  "official_id_status": "provisional",
+  "official_id_note": "Synthetic fixture used to prove the build is chapter-agnostic. It has three objectives instead of eleven, no Lab, and no Apply stage. Not a GARP reading.",
+  "book": {
+   "number": 0,
+   "title": "Test fixture"
+  },
+  "study_session": null,
+  "source_line": "TEST DATA · synthetic fixture · not sourced from the curriculum",
+  "output": "fixture-two-objectives",
+  "legacy_storage_key": null,
+  "output_file": "R99-Fixture-Haircut-Ladders.html"
+ },
+ "sources": [
+  {
+   "id": "s-fixture",
+   "label": "Synthetic fixture text",
+   "uri": null,
+   "locator": "chapters/fixture-objectives-test/pack.json",
+   "page_basis": "section",
+   "verified": false,
+   "note": "Deliberately unverified: the validator should report this as a factual gap, not a schema error."
+  }
+ ],
+ "stages": [
+  {
+   "id": "diagnose",
+   "label": "Diagnose",
+   "n": "01"
+  },
+  {
+   "id": "learn",
+   "label": "Learn",
+   "n": "02"
+  },
+  {
+   "id": "drill",
+   "label": "Drill",
+   "n": "03"
+  },
+  {
+   "id": "mastery",
+   "label": "Mastery",
+   "n": "04"
+  }
+ ],
+ "diagnostic": {
+  "title": "Fixture placement",
+  "intro": "TEST DATA. One question, no score.",
+  "item_ids": [
+   "FX1-D01"
+  ]
+ },
+ "learn_intro": {
+  "title": "Three objectives, no calculator",
+  "body": "TEST DATA. This fixture exists to prove a chapter can ship without a Lab and with a different objective count."
+ },
+ "drill": {
+  "title": "Fixture drill",
+  "intro": "TEST DATA. Six options, one key.",
+  "item_ids": [
+   "FX1-Q01",
+   "FX1-Q02",
+   "FX1-Q03",
+   "FX1-Q04"
+  ],
+  "pass_mark": 0.7
+ },
+ "mastery": {
+  "title": "Fixture mastery",
+  "intro": "TEST DATA."
+ },
+ "lab": null,
+ "apply": null,
+ "objectives": [
+  {
+   "id": "T.1",
+   "verb": "describe",
+   "text": "describe what a valuation percentage does.",
+   "paraphrase": "The valuation percentage converts market value into collateral value; one minus the haircut.",
+   "short": "valuation percentage",
+   "application": false,
+   "subskills": [
+    {
+     "id": "T.1.s1",
+     "text": "convert a haircut into a valuation percentage"
+    }
+   ],
+   "sources": [
+    "s-fixture"
+   ]
+  },
+  {
+   "id": "T.2",
+   "verb": "calculate",
+   "text": "calculate the collateral value of a face amount at a given haircut.",
+   "paraphrase": "Multiply the face amount by one minus the haircut.",
+   "short": "credit for face amount",
+   "application": true,
+   "subskills": [
+    {
+     "id": "T.2.s1",
+     "text": "apply the valuation percentage to a face amount"
+    }
+   ],
+   "sources": [
+    "s-fixture"
+   ]
+  },
+  {
+   "id": "T.3",
+   "verb": "explain",
+   "text": "explain why eligibility ordering matters.",
+   "paraphrase": "Assets are ranked by price risk and liquidity, so cash sits at the top of the ladder and equities at the bottom.",
+   "short": "eligibility ordering",
+   "application": false,
+   "subskills": [
+    {
+     "id": "T.3.s1",
+     "text": "order asset types by haircut"
+    }
+   ],
+   "sources": [
+    "s-fixture"
+   ]
+  }
+ ],
+ "chunks": [
+  {
+   "id": "fc-1",
+   "objective": "T.1",
+   "module": "Fixture",
+   "title": "Haircut and valuation",
+   "words": 48,
+   "blocks": [
+    {
+     "type": "p",
+     "html": "TEST DATA. A haircut of 3% means the receiver credits 97% of market value. The valuation percentage is simply one minus the haircut, and it is the number used in every subsequent calculation because it is the multiplier rather than the discount."
+    },
+    {
+     "type": "note",
+     "html": "Synthetic content for build testing only."
+    }
+   ]
+  },
+  {
+   "id": "fc-2",
+   "objective": "T.2",
+   "module": "Fixture",
+   "title": "Credit for a face amount",
+   "words": 39,
+   "blocks": [
+    {
+     "type": "p",
+     "html": "TEST DATA. To find the collateral value of a holding, multiply the face amount by the valuation percentage. A $200,000 holding at a 3% haircut is credited as $194,000, so a $194,000 call is met exactly by that holding."
+    }
+   ]
+  },
+  {
+   "id": "fc-3",
+   "objective": "T.3",
+   "module": "Fixture",
+   "title": "The ladder",
+   "words": 40,
+   "blocks": [
+    {
+     "type": "p",
+     "html": "TEST DATA. Eligibility schedules order assets from cash, which carries no haircut, through government bonds, corporate bonds and structured products, to equities and commodities at the steep end. The order reflects price volatility and the cost of selling under stress."
+    }
+   ]
+  }
+ ],
+ "recall": [
+  {
+   "id": "frq-1",
+   "chunk": "fc-1",
+   "objective": "T.1",
+   "kind": "numeric",
+   "prompt": "TEST DATA. A 3% haircut corresponds to what valuation percentage, as a decimal?",
+   "answer": {
+    "kind": "numeric",
+    "value": 0.97,
+    "tolerance": 0.001,
+    "unit": "%"
+   },
+   "explain": "1 − 0.03 = 0.97."
+  },
+  {
+   "id": "frq-2",
+   "chunk": "fc-2",
+   "objective": "T.2",
+   "kind": "numeric",
+   "prompt": "A $50,000 face amount carries a 4% haircut. What collateral value does it provide?",
+   "answer": {
+    "kind": "numeric",
+    "value": 48000,
+    "tolerance": 0,
+    "unit": "$"
+   },
+   "explain": "50,000 × (1 − 0.04) = 48,000.",
+   "trap": "Adding 4% gives 52,000."
+  },
+  {
+   "id": "frq-3",
+   "chunk": "fc-3",
+   "objective": "T.3",
+   "kind": "choice",
+   "prompt": "Which asset sits at the top of a typical eligibility ladder?",
+   "options": {
+    "A": "Equities",
+    "B": "Cash",
+    "C": "AAA corporate bonds",
+    "D": "Commodities"
+   },
+   "answer": "B",
+   "explain": "Cash carries no price risk and no haircut, so it sits above government bonds and far above equities.",
+   "trap": "Government bonds are close, but cash settles at par without liquidation."
+  }
+ ],
+ "items": [
+  {
+   "id": "FX1-D01",
+   "objective": "T.1",
+   "subskills": [
+    "T.1.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "easy",
+   "variant": "bank",
+   "stem": "TEST DATA. A 3% haircut equals which valuation percentage?",
+   "options": {
+    "A": "97%",
+    "B": "103%",
+    "C": "100%",
+    "D": "3%"
+   },
+   "correct_answer": "A",
+   "explanations": {
+    "A": "Correct: one minus the haircut.",
+    "B": "Adds instead of subtracts.",
+    "C": "Ignores the haircut.",
+    "D": "That is the haircut itself."
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "version": 2,
+   "display_order": [
+    "A",
+    "B",
+    "C",
+    "D"
+   ]
+  },
+  {
+   "id": "FX1-Q01",
+   "objective": "T.1",
+   "subskills": [
+    "T.1.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "easy",
+   "variant": "initial",
+   "stem": "TEST DATA. What does a valuation percentage of 92% imply?",
+   "options": {
+    "A": "An 8% premium",
+    "B": "A 92% haircut",
+    "C": "No haircut",
+    "D": "An 8% haircut"
+   },
+   "correct_answer": "D",
+   "explanations": {
+    "A": "Haircuts are discounts, not premiums.",
+    "B": "Confuses the percentage with its complement.",
+    "C": "92% implies a discount.",
+    "D": "Correct: 100% − 92% = 8%."
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "version": 2,
+   "display_order": [
+    "C",
+    "A",
+    "D",
+    "B"
+   ]
+  },
+  {
+   "id": "FX1-Q02",
+   "objective": "T.2",
+   "subskills": [
+    "T.2.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "medium",
+   "variant": "initial",
+   "applied": true,
+   "case_id": "fx-face-a",
+   "stem": "TEST DATA. What collateral value does $200,000 of face amount carry at a 3% haircut?",
+   "answer": {
+    "kind": "numeric",
+    "value": 194000,
+    "tolerance": 0,
+    "unit": "$",
+    "placeholder": "Collateral value"
+   },
+   "check": {
+    "engine": "haircutCredit",
+    "result": "credit",
+    "params": {
+     "face": 200000,
+     "haircut": 0.03
+    }
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "trap": "Multiply by 0.97, do not subtract 3% of the result.",
+   "work": "200,000 × (1 − 0.03) = 194,000 of collateral value.",
+   "version": 2
+  },
+  {
+   "id": "FX1-Q03",
+   "objective": "T.3",
+   "subskills": [
+    "T.3.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "easy",
+   "variant": "initial",
+   "stem": "TEST DATA. Which asset sits at the bottom of the eligibility ladder?",
+   "options": {
+    "A": "Equities",
+    "B": "Government bonds",
+    "C": "Cash",
+    "D": "AAA corporate bonds"
+   },
+   "correct_answer": "A",
+   "explanations": {
+    "A": "Correct: highest volatility and liquidation cost.",
+    "B": "Second from the top.",
+    "C": "Top of the ladder, no haircut.",
+    "D": "Middle of the ladder."
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "version": 2,
+   "display_order": [
+    "C",
+    "B",
+    "A",
+    "D"
+   ]
+  },
+  {
+   "id": "FX1-R01",
+   "objective": "T.1",
+   "subskills": [
+    "T.1.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "easy",
+   "variant": "review",
+   "stem": "TEST DATA. A 12% haircut is equivalent to which valuation percentage?",
+   "options": {
+    "A": "12%",
+    "B": "112%",
+    "C": "100%",
+    "D": "88%"
+   },
+   "correct_answer": "D",
+   "explanations": {
+    "A": "That is the haircut.",
+    "B": "Adds rather than subtracts.",
+    "C": "No.",
+    "D": "Correct: 100 − 12."
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "version": 2,
+   "display_order": [
+    "C",
+    "A",
+    "B",
+    "D"
+   ]
+  },
+  {
+   "id": "FX1-R02",
+   "objective": "T.2",
+   "subskills": [
+    "T.2.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "medium",
+   "variant": "review",
+   "applied": true,
+   "case_id": "fx-face-b",
+   "stem": "TEST DATA. What collateral value does $500,000 of face amount carry at a 5% haircut?",
+   "answer": {
+    "kind": "numeric",
+    "value": 475000,
+    "tolerance": 0,
+    "unit": "$",
+    "placeholder": "Collateral value"
+   },
+   "check": {
+    "engine": "haircutCredit",
+    "result": "credit",
+    "params": {
+     "face": 500000,
+     "haircut": 0.05
+    }
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "trap": "Divide by 0.95 only when you are solving for the face amount needed, not for the credit.",
+   "work": "500,000 × (1 − 0.05) = 475,000 of collateral value.",
+   "version": 2
+  },
+  {
+   "id": "FX1-R03",
+   "objective": "T.3",
+   "subskills": [
+    "T.3.s1"
+   ],
+   "concept": "fixture",
+   "difficulty": "easy",
+   "variant": "review",
+   "stem": "TEST DATA. Which asset is credited at 100% of value?",
+   "options": {
+    "A": "Corporate bonds",
+    "B": "Cash",
+    "C": "Equities",
+    "D": "Structured products"
+   },
+   "correct_answer": "B",
+   "explanations": {
+    "A": "Haircut applies.",
+    "B": "Correct: no price risk to the receiver.",
+    "C": "Bottom of the ladder.",
+    "D": "Haircut applies."
+   },
+   "source_refs": [
+    "fixture"
+   ],
+   "version": 2,
+   "display_order": [
+    "D",
+    "A",
+    "C",
+    "B"
+   ]
+  },
+  {
+   "id": "FX1-Q04",
+   "objective": "T.2",
+   "subskills": [
+    "T.2.s1"
+   ],
+   "concept": "credit for face amount",
+   "difficulty": "easy",
+   "variant": "initial",
+   "applied": false,
+   "case_id": "fx-face-c",
+   "stem": "A bond with a 1% haircut has a face value of $100,000. What collateral value does it provide?",
+   "answer": {
+    "kind": "numeric",
+    "value": 99000,
+    "tolerance": 0,
+    "unit": "$",
+    "placeholder": "Collateral value"
+   },
+   "work": "100,000 × (1 − 0.01) = 99,000 of collateral value.",
+   "source_refs": [
+    "s-fixture"
+   ],
+   "trap": "Adding the haircut instead of subtracting it gives 101,000.",
+   "version": 2,
+   "check": {
+    "engine": "haircutCredit",
+    "result": "credit",
+    "params": {
+     "face": 100000,
+     "haircut": 0.01
+    }
+   }
+  }
+ ],
+ "evidence_version": 2
+}

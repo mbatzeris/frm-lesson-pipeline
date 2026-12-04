@@ -1,0 +1,110 @@
+/* v3 additions — shared components layered on the existing dark study theme. */
+
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.input{
+  width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface-2);color:var(--ink);font-size:14px;font-family:var(--sans);
+}
+.input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(143,180,255,.12)}
+.input:disabled{opacity:.55}
+.unit{color:var(--ink-3);font-size:13px}
+.ctrl-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ctrl-row .input{flex:1;min-width:160px}
+
+/* stage-specific block spacing */
+.stage-head h2{margin:6px 0 8px}
+.stage-head p{margin:0 0 4px;color:var(--ink-3)}
+.stage .card{margin-top:16px}
+.stage .grid-2 .ctrl{min-width:0}
+
+/* learn chunks */
+.chunk h3{margin:8px 0 10px;font-size:18px;line-height:1.35}
+.chunk-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.chunk-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin-top:14px;padding-top:12px;border-top:1px dashed var(--line-soft)}
+.chunk.is-skipped{opacity:.5}
+.table-block{margin:10px 0;padding:14px 16px;border-radius:12px;background:var(--surface-2);
+  border:1px solid var(--line-soft);font-size:13.5px;line-height:1.75;color:var(--ink-2)}
+.table-block strong{color:var(--ink)}
+.mini-btn{padding:5px 10px;font-size:11.5px}
+
+/* recall check */
+.recall{margin-top:16px;padding:16px;border-radius:12px;background:var(--surface-2);
+  border:1px solid var(--line);border-left:2px solid var(--accent)}
+.recall .q-stem{font-size:14.5px;margin:6px 0 12px}
+
+/* guided lab */
+.guided{border-left:2px solid var(--call)}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}
+.seg.small-seg button{padding:5px 8px;font-size:11.5px}
+.seg button.is-on{background:var(--surface);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.opt.picked{border-color:var(--accent);background:rgba(143,180,255,.10)}
+.opt.correct{border-color:rgba(79,209,165,.55);background:rgba(79,209,165,.10)}
+.opt.miss{border-color:rgba(240,120,120,.55);background:rgba(240,120,120,.10)}
+.opt.dim{opacity:.55}
+
+/* status ladder */
+.status-row{display:grid;grid-template-columns:56px 96px 1fr auto;gap:12px;align-items:center;
+  padding:10px 0;border-bottom:1px solid var(--line-soft);font-size:13px}
+.status-row:last-child{border-bottom:0}
+.status-pill{font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:3px 8px;
+  border-radius:99px;text-align:center;border:1px solid var(--line);color:var(--ink-3)}
+.s-unseen{opacity:.6}
+.s-practiced{color:#f2b45c;border-color:rgba(242,180,92,.4);background:rgba(242,180,92,.08)}
+.s-demonstrated{color:#8fb4ff;border-color:rgba(143,180,255,.4);background:rgba(143,180,255,.08)}
+.s-retained{color:#4fd1a5;border-color:rgba(79,209,165,.4);background:rgba(79,209,165,.08)}
+
+/* desk scenario */
+.day{padding:14px 0;border-top:1px solid var(--line-soft)}
+.day:first-of-type{border-top:0}
+.day .kicker{margin-bottom:6px}
+.day p{font-size:13.5px;color:var(--ink-2);margin:0 0 8px}
+
+/* retry + result rows */
+.retry-item{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:13px}
+.retry-item:last-child{border-bottom:0}
+.retry-item b{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);min-width:64px}
+.retry-item span{color:var(--ink-2)}
+.retry-item .ok{color:#4fd1a5;margin-left:auto}
+.retry-item .no{color:#f07878;margin-left:auto}
+
+@media(max-width:1040px){
+  .status-row{grid-template-columns:52px 1fr;row-gap:4px}
+  .status-row .tiny{grid-column:1 / -1}
+  .chunk-foot{flex-direction:column;align-items:flex-start}
+}
+@media(max-width:520px){
+  .stage-btn{padding:7px 9px;font-size:11px;gap:6px}
+  .stage-btn .idx{font-size:9.5px}
+  .readout-value{font-size:26px}
+}
+
+
+/* v3.1 — lab controls, mastery pills and worked-calculation tables */
+.slider-row{display:grid;grid-template-columns:150px 1fr 96px;align-items:center;gap:10px;margin:8px 0;font-size:12.5px;color:var(--ink-2)}
+.slider-row input[type=range]{width:100%;accent-color:var(--accent,#7aa2ff)}
+.slider-val{font-family:var(--mono);font-size:12px;text-align:right;color:var(--ink)}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.params{margin:12px 0 0;border-top:1px solid var(--line-soft);padding-top:8px}
+.params summary{cursor:pointer;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.calc{width:100%;border-collapse:collapse;font-size:12.5px}
+.calc th{text-align:left;font-weight:500;color:var(--ink-3);padding:4px 10px 4px 0;white-space:nowrap}
+.calc td{padding:4px 10px 4px 0;color:var(--ink-2)}
+.calc td b{color:var(--ink)}
+.retry-list{margin-top:10px}
+@media (max-width:520px){
+  .slider-row{grid-template-columns:1fr 72px}
+  .slider-row label{grid-column:1 / -1}
+}
+
+/* v3.2 — notices about carried-over evidence */
+.notice {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-left: 3px solid #c9a227;
+  background: rgba(201, 162, 39, 0.08);
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.notice b { font-weight: 600; }
