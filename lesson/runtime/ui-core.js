@@ -168,12 +168,22 @@
     return !!started && String(started) > resetAt;
   }
 
+  function attemptAfterReset(a, resetAt) {
+    if (!resetAt) return true;
+    // An exam opened before a reset is not a later-day review: its answers are invalid
+    // even when the learner only pressed submit afterwards. The run's start is the fact
+    // that decides, exactly as it does for drafts.
+    var start = a && (a.run_started_at || null);
+    if (start) return String(start) > resetAt;
+    return String((a && a.ts) || "") > resetAt;
+  }
+
   function mergeInto(latest, mine) {
     if (!latest) {
       var solo = JSON.parse(JSON.stringify(mine));
       solo.ui = stripTransient(solo.ui);
       if (solo.reset_at) {
-        solo.attempts = (solo.attempts || []).filter(function (a) { return String(a.ts || "") > solo.reset_at; });
+        solo.attempts = (solo.attempts || []).filter(function (a) { return attemptAfterReset(a, solo.reset_at); });
         var keep = {};
         Object.keys((solo.session && solo.session.drafts) || {}).forEach(function (id) {
           if (isAfterReset(solo.session.drafts[id], solo.reset_at)) keep[id] = solo.session.drafts[id];
@@ -191,7 +201,7 @@
     out.attempts = unionAttempts(latest.attempts, mine.attempts,
       Object.keys(seen).map(function (k) { return seen[k]; }));
     if (resetAt) {
-      out.attempts = out.attempts.filter(function (a) { return String(a.ts || "") > resetAt; });
+      out.attempts = out.attempts.filter(function (a) { return attemptAfterReset(a, resetAt); });
     }
     out.session = out.session || {};
     // A draft belongs to the tab that owns it: this tab may replace only the run it
@@ -243,7 +253,7 @@
     catch (e) { return failSave("write", e); }
     var resetAt = merged.reset_at || null;
     var adopted = unionAttempts(merged.attempts, App.state.attempts);
-    if (resetAt) adopted = adopted.filter(function (a) { return String(a.ts || "") > resetAt; });
+    if (resetAt) adopted = adopted.filter(function (a) { return attemptAfterReset(a, resetAt); });
     App.state.attempts = adopted;
     App.state.session = App.state.session || {};
     App.state.session.drafts = merged.session.drafts;
@@ -285,7 +295,7 @@
   function resetProgress() {
     var at = new Date().toISOString();
     App.state.reset_at = at;
-    App.state.attempts = App.state.attempts.filter(function (a) { return String(a.ts || "") > at; });
+    App.state.attempts = App.state.attempts.filter(function (a) { return attemptAfterReset(a, at); });
     App.state.session = { stage: App.state.session && App.state.session.stage, drafts: {} };
     App.state.ui = { superseded: 0 };
     try {
@@ -393,6 +403,10 @@
       local_date: C.localDate(nowIso),
       mistake_tag: correct ? null : (item.mistake_tag || "unclassified")
     };
+    // Exam answers carry the run they belong to, so a reset can invalidate the whole run
+    // rather than guessing from answer timestamps, which are always newer than the reset.
+    if (o.run_id) attempt.run_id = o.run_id;
+    if (o.run_started_at) attempt.run_started_at = o.run_started_at;
     var res = C.addAttempt(App.state, attempt);
     App.state.attempts = res.attempts;
     save();

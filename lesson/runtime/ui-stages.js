@@ -775,7 +775,9 @@
           correct: r.correct,
           ts: a.ts || run.startedAt || run.finishedAt,
           itemVersion: a.version || null,
-          attempt_id: "att-" + run.id + "-" + r.item.id
+          attempt_id: "att-" + run.id + "-" + r.item.id,
+          run_id: run.id,
+          run_started_at: run.startedAt || null
         });
       });
       run.legacyRows = legacy;

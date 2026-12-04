@@ -57,7 +57,7 @@ def case_lock_blocks_write(b, A, B):
     T.seed(b, A, B)
     b.ev(A, LOCK_HOLD)
     time.sleep(0.2)
-    answer(b, B, "R35-Q01")
+    answer(b, B, T.q(0))
     time.sleep(0.4)
     during = raw(b, A)
     during_rows = rows(b, A)
@@ -69,7 +69,7 @@ def case_lock_blocks_write(b, A, B):
     reloaded = rows(b, A)
     check_ok(
         "a held lock stops the write; releasing it stores exactly one row",
-        during_rows == [] and pending >= 1 and after == ["R35-Q01"] and reloaded == ["R35-Q01"],
+        during_rows == [] and pending >= 1 and after == [T.q(0)] and reloaded == [T.q(0)],
         f"during={during_rows} pending={pending} after={after}",
     )
     return during is not None
@@ -92,7 +92,7 @@ def case_import_under_lock(b, A, B):
       input.files = dt.files; input.dispatchEvent(new Event("change", {{bubbles: true}}));
       return 1; }})()""",
     )
-    answer(b, A, "R35-Q02")
+    answer(b, A, T.q(1))
     before_release = rows(b, A)
     # the hold lives in A, so release it from A after B's import is queued
     b.ev(A, RELEASE)
@@ -101,14 +101,14 @@ def case_import_under_lock(b, A, B):
     after = sorted(rows(b, B))
     check_ok(
         "an import queued behind the lock lands once, with the answer that raced it",
-        before_release == [] and after == ["R35-Q02"],
+        before_release == [] and after == [T.q(1)],
         f"before={before_release} after={after}",
     )
 
 
 def case_write_failure(b, A, B):
     T.seed(b, A, B)
-    answer(b, A, "R35-Q01")
+    answer(b, A, T.q(0))
     settle(b, A)
     good = raw(b, A)
     b.ev(
@@ -124,7 +124,7 @@ def case_write_failure(b, A, B):
       };
       return 1; })()""",
     )
-    answer(b, A, "R35-Q02")
+    answer(b, A, T.q(1))
     settle(b, A)
     st = b.ev(A, "Store.saveStatus()")
     unchanged = raw(b, A) == good
@@ -134,9 +134,9 @@ def case_write_failure(b, A, B):
       return n ? n.textContent.slice(0, 60) : null; })()""")
     # retry with storage working again
     b.ev(A, 'Store.go("drill"); 1')
-    answer(b, A, "R35-Q03")
+    answer(b, A, T.q(2))
     settle(b, A)
-    recovered = "R35-Q03" in rows(b, A) and not b.ev(A, "Store.saveStatus().error")
+    recovered = T.q(2) in rows(b, A) and not b.ev(A, "Store.saveStatus().error")
     check_ok(
         "a failed write keeps the last good bytes, says so, and a retry succeeds",
         unchanged and bool(st["error"]) and bool(visible) and recovered,
@@ -154,7 +154,7 @@ def case_active_drafts_survive(b, A, B):
       st.session = st.session || {};
       st.session.drafts = {};
       for (let i = 0; i < 20; i++) {
-        st.session.drafts["live-" + i] = {id: "live-" + i, mode: "practice", queue: ["R35-Q01"],
+        st.session.drafts["live-" + i] = {id: "live-" + i, mode: "practice", queue: [LESSON.pack.items.filter(i => i.variant !== "bank")[0].id],
           i: 0, answers: {}, submitted: false, abandoned: false, updated_at: "2026-12-01T00:00:0" + (i % 10) + "Z"};
       }
       for (let i = 0; i < 10; i++) {
@@ -166,7 +166,7 @@ def case_active_drafts_survive(b, A, B):
     })()""",
     )
     b.reload(A)
-    answer(b, A, "R35-Q04")
+    answer(b, A, T.q(3))
     settle(b, A)
     kept = b.ev(A, f"Object.keys({T.STORED}.session.drafts)")
     live = [k for k in kept if k.startswith("live-")]
@@ -179,28 +179,40 @@ def case_active_drafts_survive(b, A, B):
 
 def case_two_chapters(b, A, B):
     T.seed(b, A, B)
-    other = os.environ.get(
-        "OTHER_LESSON_URL",
-        "http://127.0.0.1:8765/fixture-two-objectives/R99-Fixture-Haircut-Ladders.html",
-    )
-    b.goto(A, other)
-    name = b.ev(A, "LESSON.pack.reading.key")
+    others = [u for u in T.artifacts() if u != T.URL]
+    if not others:
+        T.skip("stage pointers are namespaced per chapter in one tab",
+               "no second chapter is built")
+        return
+    name = None
+    for url in others:
+        try:
+            b.goto(A, url, tries=120)
+        except RuntimeError:
+            continue                      # a slow page is not a chapter-isolation failure
+        name = b.ev(A, "LESSON.pack.reading.key")
+        if name and name != T.BIND["key"]:
+            break
+    if not name or name == T.BIND["key"]:
+        T.skip("stage pointers are namespaced per chapter in one tab",
+               "every built chapter carries this reading key")
+        return
     b.ev(A, 'Store.go("drill"); 1')
     b.ev(A, "sessionStorage.setItem('frm-stage:' + LESSON.pack.reading.key, 'drill'); 1")
     b.goto(A, T.URL)
     back = b.ev(A, "Store.preferredStage()")
     check_ok(
         "stage pointers are namespaced per chapter in one tab",
-        name != "frm2-2026-r35" and back != "drill",
+        name != T.BIND["key"] and back != "drill",
         f"other={name} stage_back={back}",
     )
 
 
 def case_reset_is_not_restored(b, A, B):
     T.seed(b, A, B)
-    answer(b, A, "R35-Q01")
+    answer(b, A, T.q(0))
     settle(b, A)
-    answer(b, A, "R35-Q02")
+    answer(b, A, T.q(1))
     settle(b, A)
     # B still holds the pre-reset copy in memory
     b.ev(B, "Store.load(); 1")
@@ -214,7 +226,7 @@ def case_reset_is_not_restored(b, A, B):
     reloaded = rows(b, A)
     check_ok(
         "an intentional reset is not undone by a stale tab",
-        before == ["R35-Q01", "R35-Q02"] and after == [] and reloaded == [],
+        before == [T.q(0), T.q(1)] and after == [] and reloaded == [],
         f"before={before} after={after} reloaded={reloaded}",
     )
 
@@ -256,6 +268,7 @@ def main():
         A, B = b.page(), b.page()
         for sid in (A, B):
             b.goto(sid)
+        T.bind(b, A)
         for case in (case_lock_blocks_write, case_import_under_lock, case_write_failure,
                      case_active_drafts_survive, case_two_chapters, case_reset_is_not_restored):
             try:

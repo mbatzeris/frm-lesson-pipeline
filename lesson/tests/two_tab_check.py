@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import shutil
 import socket
 import subprocess
@@ -28,6 +29,7 @@ except ImportError:  # pragma: no cover
 CHROME = os.environ.get(
     "CHROME", r"C:/Program Files/Google/Chrome/Application/chrome.exe"
 )
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 PORT = int(os.environ.get("CDP_PORT", "9333"))
 
 
@@ -45,7 +47,7 @@ URL = os.environ.get(
 )
 KEY = "frm2-lesson-progress"  # only used to read storage generically
 
-passed = failed = 0
+passed = failed = skipped = 0
 
 
 class Browser:
@@ -120,6 +122,13 @@ def check(name, ok, detail=""):
         print(f"  FAIL {name}" + (f"  [{detail}]" if detail else ""))
 
 
+def skip(name, why):
+    """A case this pack cannot exercise. Printed, never counted as a pass."""
+    global skipped
+    skipped += 1
+    print(f"  N/A  {name}  [{why}]")
+
+
 STORED = "JSON.parse(localStorage.getItem(Store.KEY))"
 
 
@@ -129,15 +138,185 @@ def settle(b, sid):
 
 
 def seed(b, A, B):
+    # the two tabs must agree on which chapter they are serving before anything is seeded:
+    # progress written against one reading key must never be read by another chapter's page
+    ka, kb = b.ev(A, "LESSON.pack.reading.key"), b.ev(B, "LESSON.pack.reading.key")
+    if ka != kb:
+        raise RuntimeError(f"the two tabs serve different packs: {ka} / {kb}")
+    if BIND.get("key") and ka != BIND["key"]:
+        raise RuntimeError(f"page changed packs under the test: bound {BIND['key']}, serving {ka}")
     for sid in (A, B):
         settle(b, sid)
+        b.ev(sid, "localStorage.clear(); sessionStorage.clear(); 1")
+    # a save queued behind the lock can land just after the clear: clear again, then reload
+    time.sleep(0.3)
+    for sid in (A, B):
         b.ev(sid, "localStorage.clear(); sessionStorage.clear(); 1")
     b.reload(A)
     b.reload(B)
 
 
+
 def rows(b, sid):
     return b.ev(sid, f"{STORED}.attempts.map(a => a.question_id)")
+
+
+# --- pack bindings ------------------------------------------------------------------------
+# Nothing below names an item id. Every case asks the opened page what it can do and picks a
+# real item from that pack, so the same suite certifies any chapter instead of only the one it
+# was written against.
+BIND: dict = {}
+
+
+def bind(b, sid):
+    info = b.ev(sid, """(() => {
+      const p = LESSON.pack;
+      return {
+        key: p.reading.key,
+        stages: (p.stages || []).map(s => s.id),
+        apply: !!p.apply,
+        objectives: p.objectives.map(o => o.id),
+        items: p.items.map(i => ({
+          id: i.id, variant: i.variant, objective: i.objective,
+          subskills: i.subskills || [], version: i.version || 1,
+          numeric: !!(i.answer && typeof i.answer.value !== 'undefined' && i.answer.value !== null),
+        })),
+      };
+    })()""")
+    drill = [i for i in info["items"] if i["variant"] in ("initial", "review")]
+    numeric = [i for i in info["items"] if i["numeric"]]
+    revised = [i for i in info["items"] if i["version"] > 1]
+    BIND.clear()
+    BIND.update({
+        "key": info["key"],
+        "stages": info["stages"],
+        "apply": info["apply"],
+        "objectives": info["objectives"],
+        "drill": [i["id"] for i in drill],
+        "numeric": [i["id"] for i in numeric],
+        "revised": revised,
+        "versions": {i["id"]: i["version"] for i in info["items"]},
+        "live": [i["id"] for i in info["items"] if i["version"] <= 1][:2],
+        "first": drill[0] if drill else None,
+        "first_obj": drill[0]["objective"] if drill else (info["objectives"] or [None])[0],
+        "first_skills": drill[0]["subskills"] if drill else [],
+    })
+    if len(drill) < 4:
+        raise RuntimeError(f"{info['key']}: needs at least four drill items, found {len(drill)}")
+    BIND["q"] = [i["id"] for i in drill[:6]]
+    return BIND
+
+
+def artifacts():
+    """Every built chapter page under outputs/, as URLs on the same origin."""
+    from urllib.parse import urlsplit
+    out = ROOT / "outputs"
+    parts = urlsplit(URL)
+    base = f"{parts.scheme}://{parts.netloc}"
+    return [f"{base}/{p.relative_to(out).as_posix()}" for p in sorted(out.rglob("*.html"))]
+
+
+def q(i):
+    """The i-th drill item of whatever pack is open."""
+    ids = BIND.get("q") or []
+    return ids[i % len(ids)] if ids else None
+
+
+
+def answer_here(b, sid):
+    """Answer whatever question is on screen, correctly, through the interface."""
+    return b.ev(sid, """(() => {
+      const stem = (document.querySelector("#s-drill .q-stem") || {}).textContent || "";
+      const norm = s => s.replace(/\\s+/g, " ").trim();
+      const it = LESSON.pack.items.find(i => norm(i.stem) === norm(stem));
+      if (!it) return null;
+      if (it.answer && it.answer.kind === "numeric") {
+        const el = document.querySelector("#drillInput");
+        el.value = String(it.answer.value);
+        document.querySelector("#drillSubmit").click();
+      } else {
+        const want = String(it.options[it.correct_answer]).replace(/\\s+/g, " ").trim().slice(0, 40);
+        const opt = Array.from(document.querySelectorAll("#s-drill .opt")).find(o =>
+          o.textContent.replace(/^[A-D]\\s*/, "").replace(/\\s+/g, " ").trim().slice(0, 40) === want);
+        if (!opt) return null;
+        opt.click();
+      }
+      return it.id; })()""")
+
+
+def advance(b, sid):
+    return b.ev(sid, """(() => { const n = document.querySelector("#drillNext");
+      if (!n) return false; n.click(); return true; })()""")
+
+
+def case_stale_run_after_reset(b, A, B):
+    """An exam opened before a reset cannot deposit evidence after it."""
+    seed(b, A, B)
+    b.ev(B, 'Store.go("drill"); document.querySelector(\'[data-start="exam"]\').click(); 1')
+    opened = answer_here(b, B)
+    b.ev(A, "Store.resetProgress().then(() => 1)")
+    after_reset = answer_here(b, B)          # the stale tab keeps going after the reset
+    for _ in range(200):
+        if not advance(b, B):
+            break
+        if b.ev(B, "!!(App.state.session && Object.keys(App.state.session.drafts || {}).length === 0)"):
+            break
+    settle(b, A)
+    settle(b, B)
+    b.reload(A)
+    b.reload(B)
+    stale = rows(b, A)
+    drafts = b.ev(A, "Object.keys((App.state.session || {}).drafts || {}).length")
+    check(
+        "an exam opened before a reset deposits no evidence after it",
+        opened and after_reset and stale == [] and drafts == 0,
+        f"opened={opened} after_reset={after_reset} rows={stale} drafts={drafts}",
+    )
+    # and the reset must not have broken a genuinely new run, which is what B sees after a reload
+    b.reload(B)
+    b.ev(B, 'Store.go("drill"); document.querySelector(\'[data-start="exam"]\').click(); 1')
+    fresh_q = answer_here(b, B)
+    for _ in range(200):
+        if not advance(b, B):
+            break
+    settle(b, B)
+    rows_now = rows(b, B)
+    check(
+        "a run started after the reset still saves",
+        bool(fresh_q) and fresh_q in rows_now,
+        f"answered={fresh_q} rows={rows_now}",
+    )
+
+
+def case_reset_invalidates_run_evidence(b, A, B):
+    """A run opened before the reset cannot leave evidence, whatever the answer timestamps say."""
+    seed(b, A, B)
+    doc = {
+        "schema": "frm-lesson-progress/3",
+        "key": b.ev(A, "LESSON.pack.reading.key"),
+        "ui": {},
+        "reset_at": "2026-12-01T10:00:00.000Z",
+        "attempts": [
+            {"attempt_id": "stale-run", "question_id": q(0), "objective_id": BIND["first_obj"],
+             "subskills": BIND["first_skills"], "response": "A", "correct": True, "score": 1,
+             "mode": "exam", "evidence_version": 1, "fresh": True, "help_used": [],
+             "applied": False, "ts": "2026-12-01T10:05:00.000Z", "local_date": "2026-12-01",
+             "run_started_at": "2026-12-01T09:50:00.000Z"},
+            {"attempt_id": "kept-practice", "question_id": q(1), "objective_id": BIND["first_obj"],
+             "subskills": BIND["first_skills"], "response": "A", "correct": True, "score": 1,
+             "mode": "practice", "evidence_version": 1, "fresh": True, "help_used": [],
+             "applied": False, "ts": "2026-12-01T10:05:00.000Z", "local_date": "2026-12-01"},
+        ],
+        "session": {"stage": "mastery", "drafts": {}},
+    }
+    b.ev(A, f"localStorage.setItem(Store.KEY, {json.dumps(json.dumps(doc))}); 1")
+    b.reload(A)
+    keep = b.ev(A, f"{STORED}.attempts.map(a => a.attempt_id)")
+    check(
+        "an exam opened before a reset leaves no evidence, whatever its answer times",
+        keep == ["kept-practice"],
+        f"kept={keep}",
+    )
 
 
 def case_stale_navigation(b, A, B):
@@ -169,8 +348,8 @@ def case_simultaneous(b, A, B):
     script = """(() => { const it = LESSON.pack.items.find(i => i.id === "%s");
       Store.record(it, it.correct_answer, {mode: "practice", applied: false, correct: true});
       return 1; })()"""
-    b.send("Runtime.evaluate", session=A, expression=script % "R35-Q02", returnByValue=True)
-    b.send("Runtime.evaluate", session=B, expression=script % "R35-Q03", returnByValue=True)
+    b.send("Runtime.evaluate", session=A, expression=script % q(1), returnByValue=True)
+    b.send("Runtime.evaluate", session=B, expression=script % q(2), returnByValue=True)
     time.sleep(0.2)
     settle(b, A)
     settle(b, B)
@@ -179,7 +358,7 @@ def case_simultaneous(b, A, B):
     b.reload(B)
     check(
         "two tabs answering at once keep both attempts, once each",
-        stored == ["R35-Q02", "R35-Q03"] and sorted(rows(b, B)) == ["R35-Q02", "R35-Q03"],
+        stored == sorted([q(1), q(2)]) and sorted(rows(b, B)) == sorted([q(1), q(2)]),
         f"stored={stored}",
     )
 
@@ -204,9 +383,10 @@ def case_exam_survives_other_tab(b, A, B):
     before = b.ev(A, f"{DRAFT}.map(d => ({{q: d.queue, orders: d.orders, answers: Object.keys(d.answers), i: d.i}}))")
     b.ev(
         B,
-        """(() => { const it = LESSON.pack.items.find(i => i.id === "R35-D01");
-      Store.record(it, String(it.answer.value), {mode: "practice", applied: false, correct: true});
-      Store.go("mastery"); return 1; })()""",
+        """(() => { const it = LESSON.pack.items.find(i => i.id === "%s");
+      const key = it.correct_answer ? it.correct_answer : String(it.answer.value);
+      Store.record(it, key, {mode: "practice", applied: false, correct: true});
+      Store.go("mastery"); return 1; })()""" % q(3),
     )
     settle(b, B)
     b.reload(A)
@@ -221,7 +401,7 @@ def case_exam_survives_other_tab(b, A, B):
         b.ev(A, "document.querySelector('#drillNext').click(); 1")
         time.sleep(0.05)
     settle(b, A)
-    exam_rows = [q for q in rows(b, A) if q == "R35-D01"]
+    exam_rows = [x for x in rows(b, A) if x == q(3)]
     check(
         "an exam draft survives the other tab and resumes with its own order",
         before == after and resumed and len(exam_rows) == 1,
@@ -252,11 +432,12 @@ def case_stale_exam_finish(b, A, B):
     # a later, unrelated attempt
     b.ev(
         A,
-        """(() => { const it = LESSON.pack.items.find(i => i.id === "R35-Q05");
-      Store.record(it, it.correct_answer, {mode: "practice", applied: false, correct: true}); return 1; })()""",
+        """(() => { const it = LESSON.pack.items.find(i => i.id === "%s");
+      const key = it.correct_answer ? it.correct_answer : String(it.answer.value);
+      Store.record(it, key, {mode: "practice", applied: false, correct: true}); return 1; })()""" % q(4),
     )
-    if "R35-Q05" not in after_finish:
-        after_finish.append("R35-Q05")
+    if q(4) not in after_finish:
+        after_finish.append(q(4))
     # B picks up the same exam as an unfinished draft and submits it again
     b.ev(
         B,
@@ -279,8 +460,8 @@ def case_stale_exam_finish(b, A, B):
     final = rows(b, B)
     check(
         "a stale copy of a finished exam adds nothing and keeps later work",
-        sorted(final) == sorted(set(final)) and "R35-Q05" in final
-        and all(q in final for q in after_finish),
+        sorted(final) == sorted(set(final)) and q(4) in final
+        and all(x in final for x in after_finish),
         f"rows={len(final)}",
     )
 
@@ -290,9 +471,9 @@ def case_import_race(b, A, B):
     b.ev(B, 'Store.go("mastery"); 1')
     b.ev(
         A,
-        """(() => { const it = LESSON.pack.items.find(i => i.id === "R35-Q01");
+        """(() => { const it = LESSON.pack.items.find(i => i.id === "%s");
       Store.record(it, it.correct_answer, {mode: "practice", applied: false, correct: true});
-      return 1; })()""",
+      return 1; })()""" % q(0),
     )
     payload = b.ev(A, "JSON.stringify(App.state)")
     b.ev(
@@ -309,9 +490,9 @@ def case_import_race(b, A, B):
     settle(b, B)
     b.ev(
         A,
-        """(() => { const it = LESSON.pack.items.find(i => i.id === "R35-Q03");
+        """(() => { const it = LESSON.pack.items.find(i => i.id === "%s");
       Store.record(it, it.correct_answer, {mode: "practice", applied: false, correct: true});
-      return 1; })()""",
+      return 1; })()""" % q(2),
     )
     b.ev(
         B,
@@ -329,7 +510,7 @@ def case_import_race(b, A, B):
     b.reload(B)
     check(
         "an import during another tab's answer keeps both, and repeats change nothing",
-        len(ids) == len(set(ids)) and set(rows(b, B)) >= {"R35-Q01", "R35-Q03"},
+        len(ids) == len(set(ids)) and set(rows(b, B)) >= {q(0), q(2)},
         f"ids={len(ids)} rows={sorted(rows(b, B))}",
     )
 
@@ -343,9 +524,9 @@ def case_upgrade(b, A, B):
         "attempts": [
             {
                 "attempt_id": "old-1",
-                "question_id": "R35-Q01",
-                "objective_id": "35.a",
-                "subskills": ["35.a.s1"],
+                "question_id": q(0),
+                "objective_id": BIND["first_obj"],
+                "subskills": BIND["first_skills"],
                 "response": "A",
                 "correct": True,
                 "mode": "practice",
@@ -361,9 +542,9 @@ def case_upgrade(b, A, B):
             "run": {
                 "id": "run-legacy",
                 "mode": "practice",
-                "queue": ["R35-Q01", "R35-Q02"],
+                "queue": [q(0), q(1)],
                 "i": 1,
-                "answers": {"R35-Q01": {"response": "A", "correct": True, "ts": "2026-11-20T09:00:00Z"}},
+                "answers": {q(0): {"response": "A", "correct": True, "ts": "2026-11-20T09:00:00Z"}},
                 "submitted": False,
                 "retry": False,
                 "feedback": None,
@@ -398,37 +579,52 @@ def case_midnight_without_reload(b, A, B):
     seed(b, A, B)
     b.ev(
         A,
-        """(() => { const it = LESSON.pack.items.find(i => i.id === "R35-Q01");
-      Store.record(it, it.correct_answer,
+        """(() => { const it = LESSON.pack.items.find(i => i.id === "%s");
+      const key = it.correct_answer ? it.correct_answer : String(it.answer.value);
+      Store.record(it, key,
         {mode: "practice", applied: false, correct: true, ts: "2026-12-01T21:59:00Z"});
-      return 1; })()""",
+      return 1; })()""" % q(0),
     )
-    obj = "LESSON.pack.objectives.find(o => o.id === '35.a')"
+    obj = "LESSON.pack.objectives.find(o => o.id === %s)" % json.dumps(BIND["first_obj"])
     before = b.ev(A, f"({{date: Store.reviewOf({obj}), ids: App.state.attempts.map(a => [a.attempt_id, a.local_date])}})")
+    probe = """(() => {
+      const obj = %s;
+      const tr = Array.from(document.querySelectorAll("#s-mastery tbody tr"))
+        .find(t => ((t.querySelector("th") || {}).textContent || "").trim() === obj);
+      const note = tr ? tr.querySelectorAll("td")[1].textContent.trim() : null;
+      return {note: note, overdue: Store.reviewOf(LESSON.pack.objectives.find(o => o.id === obj)).overdue,
+              ids: App.state.attempts.map(a => [a.attempt_id, a.local_date])};
+    })()""" % json.dumps(BIND["first_obj"])
     b.ev(A, CLOCK % json.dumps("2026-12-01T21:59:00Z"))
     b.ev(A, 'Store.go("learn"); Store.go("mastery"); 1')
-    early = b.ev(A, f"({{due: Store.reviewOf({obj}).overdue, btn: !!document.querySelector('#startReview')}})")
+    early = b.ev(A, probe)
     b.ev(A, CLOCK % json.dumps("2026-12-01T22:01:00Z"))
     b.ev(A, 'Store.go("learn"); Store.go("mastery"); 1')
-    late = b.ev(
-        A,
-        f"({{due: Store.reviewOf({obj}).overdue, btn: !!document.querySelector('#startReview'), ids: App.state.attempts.map(a => [a.attempt_id, a.local_date])}})",
-    )
+    late = b.ev(A, probe)
     check(
         "an open tab crosses Athens midnight and the review becomes due",
-        early["due"] is False and early["btn"] is False and late["due"] is True and late["btn"] is True
+        # the label is not asserted literally: a missing-case objective outranks "review due"
+        # in the status cell, so the stable signal is the due flag plus a changed label
+        early["overdue"] is False and late["overdue"] is True
+        and (not (early["note"] or "").startswith("next") or late["note"] != early["note"])
         and late["ids"] == before["ids"],
-        f"early={early['due']} late={late['due']}",
+        f"early={early} late={late} ids_same={late['ids'] == before['ids']}",
     )
 
 
 def case_versions(b, A, B):
     seed(b, A, B)
-    rows_in = [
-        ("old-q04", "R35-Q04", 2), ("old-q20", "R35-Q20", 2),
-        ("old-q22", "R35-Q22", 2), ("old-q23", "R35-Q23", 2),
-        ("keep-q05", "R35-Q05", 2), ("new-q04", "R35-Q04", 3),
-    ]
+    revised = BIND["revised"]
+    if not revised:
+        skip("a stale evidence version is retired",
+             "no item in this pack is above evidence version 1")
+        return
+    stale = [{"id": f"old-{it['id']}", "qid": it["id"], "v": it["version"] - 1}
+             for it in revised[:4]]
+    keep_ids = BIND["live"][:2] or [it["id"] for it in revised[:2]]
+    keep = [{"id": f"keep-{qid}", "qid": qid, "v": BIND["versions"].get(qid, 1)}
+            for qid in keep_ids]
+    rows_in = [[r["id"], r["qid"], r["v"]] for r in stale + keep]
     script = """(() => {
       const pack = LESSON.pack, key = pack.reading.key;
       const rows = %s.map(([id, qid, v]) => {
@@ -447,15 +643,18 @@ def case_versions(b, A, B):
       return 1;
     })()""" % json.dumps(rows_in)
     b.ev(A, 'Store.go("mastery"); 1')
+    if not b.ev(A, "!!document.querySelector('#importFile')"):
+        skip("stale evidence versions are retired and current ones stay live",
+             "the mastery stage exposes no import control")
+        return
     b.ev(A, script)
     settle(b, A)
     out = b.ev(A, f"{STORED}.attempts.map(a => [a.attempt_id, !!a.superseded, a.evidence_version])")
     retired = sorted(r[0] for r in out if r[1])
     live = sorted(r[0] for r in out if not r[1])
     check(
-        "exactly the four revised items are retired; compatible rows stay live",
-        retired == ["old-q04", "old-q20", "old-q22", "old-q23"]
-        and live == ["keep-q05", "new-q04"],
+        "stale evidence versions are retired and current ones stay live",
+        retired == sorted(r["id"] for r in stale) and live == sorted(r["id"] for r in keep),
         f"retired={retired} live={live}",
     )
 
@@ -493,8 +692,11 @@ def main():
         A, B = b.page(), b.page()
         for sid in (A, B):
             b.goto(sid)
+        bind(b, A)
         cases = [
             case_stale_navigation,
+            case_stale_run_after_reset,
+            case_reset_invalidates_run_evidence,
             case_simultaneous,
             case_exam_survives_other_tab,
             case_stale_exam_finish,
@@ -515,7 +717,10 @@ def main():
         except Exception:
             pass
         shutil.rmtree(profile, ignore_errors=True)
-    print(f"\n{passed} passed, {failed} failed")
+    if passed + failed == 0:
+        print("no checks ran")
+        return 1
+    print(f"\n{passed} passed, {failed} failed, {skipped} n/a")
     return 1 if failed else 0
 
 

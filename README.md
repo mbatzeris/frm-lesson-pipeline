@@ -58,19 +58,21 @@ gate says so and the artifact hash is recorded.
 
 These are the things worth opening an issue about:
 
-1. **Three browser suites are hard-wired to one production pack.** `lesson/tests/two_tab_check.py`,
-   `contention_check.py` and `browser_regression.py` look up `R35-*` item ids by name. Against any other
-   pack they fail on lookup, and `contention_check.py` hangs until the gate's 900 s limit kills it. They
-   should take their ids from `LESSON.pack.items`, which is what `persistence_check.py` and
-   `learner_smoke.py` already do.
+1. **The shared browser suites bind to the opened page, not to a chapter.** `two_tab_check.py` and
+   `contention_check.py` read `LESSON.pack` (reading key, objectives, item variants) and pick their targets
+   from it; `browser_regression.py` derives the drill, exam and numeric expectations the same way. A chapter
+   that wants its own numbers pinned puts them in `chapters/<pack>/browser_expectations.json` next to its
+   pack — never in a shared suite.
 2. **Numeric checking is narrow.** The `check` engines cover margin and haircut arithmetic only. A chapter
    whose maths is something else has to use multiple choice with a worked explanation, which is weaker
-   evidence than a recomputed answer.
+   evidence than a recomputed answer. The gate reports `numeric check coverage` per pack so the gap is
+   visible instead of implied: a pack with no numeric keys reports `N/A`, not `PASS`.
 3. **No Lab or Apply stage without a simulator.** When a chapter has no interactive model, those stages are
    omitted rather than stubbed — which means the page has four stages instead of six, and the coverage rule
    then rests entirely on the item bank.
-4. **Source verification is manual.** The pack records `verified: true` plus a note; nothing checks the quoted
-   page against the book. It is an honesty field, not a proof.
+4. **Source verification is manual.** The gate requires each ledger row to be `verified` and to name a
+   locator and a page basis, and refuses to pass a row that is unproven — but it cannot compare the quoted
+   page with the book. It is evidence about the claim, not proof of it.
 
 ## Proposing changes
 

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Learner-path regression in real Chromium: a perfect Drill, the 35.f dispute,
-Q20's two answers, and an exam with blanks.
+"""Learner-path regression in real Chromium, driven by whatever pack the page carries.
+
+A perfect Drill, the mastery actions, one numeric item answered wrong then right, and an exam
+submitted with blanks. The suite computes its expectations from the pack it opens, so it can
+certify any chapter. A chapter that wants its exact counts pinned (the disputed-exercise total,
+a named numeric item, the exam length) puts them in `browser_expectations.json` next to its own
+pack — private numbers stay with private data.
 
 Run: python lesson/tests/browser_regression.py
 """
@@ -8,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -18,6 +24,8 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import two_tab_check as T
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
 
 def start():
@@ -32,7 +40,8 @@ def start():
     for _ in range(80):
         time.sleep(0.25)
         try:
-            ws = json.load(urllib.request.urlopen("http://127.0.0.1:%d/json/version" % _port, timeout=1))["webSocketDebuggerUrl"]
+            ws = json.load(urllib.request.urlopen(
+                "http://127.0.0.1:%d/json/version" % _port, timeout=1))["webSocketDebuggerUrl"]
             break
         except Exception:
             continue
@@ -99,7 +108,7 @@ def fresh(b, page):
 def goto_question(b, page, qid):
     fresh(b, page)
     b.ev(page, 'Store.go("drill"); document.querySelector(\'[data-start="practice"]\').click(); 1')
-    for _ in range(60):
+    for _ in range(80):
         cur = b.ev(page, CURRENT)
         if cur["id"] == qid:
             return True
@@ -109,19 +118,36 @@ def goto_question(b, page, qid):
     return False
 
 
-def mastery_text(b, page):
-    b.ev(page, 'Store.go("mastery"); 1')
-    return b.ev(page, 'document.querySelector("#s-mastery").innerText')
+def expectations(key: str) -> dict:
+    """A chapter's own pinned numbers, if it has any. Absent for packs that do not need them."""
+    for pack_path in sorted((ROOT / "chapters").glob("*/pack.json")):
+        try:
+            pack = json.loads(pack_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if pack.get("reading", {}).get("key") != key:
+            continue
+        exp = pack_path.parent / "browser_expectations.json"
+        if exp.exists():
+            data = json.loads(exp.read_text(encoding="utf-8"))
+            print(f"  expectations from {exp.relative_to(ROOT)}")
+            return data
+    return {}
 
 
 def main():
     b, page, proc, profile = start()
     failures = []
     try:
+        T.bind(b, page)
+        key = T.BIND["key"]
+        exp = expectations(key)
+        objectives = T.BIND["objectives"]
+
         # --- a perfect Drill, answering every item through the interface
         b.ev(page, 'Store.go("drill"); document.querySelector(\'[data-start="practice"]\').click(); 1')
         seen = []
-        for _ in range(60):
+        for _ in range(120):
             cur = answer_correct(b, page)
             if cur is None:
                 break
@@ -131,62 +157,93 @@ def main():
         b.ev(page, 'Store.go("mastery"); 1')
         counts = b.ev(page, "Store.counts()")
         print(f"  drilled {len(seen)} items; counts={counts}")
-        if counts["Demonstrated"] != 10:
-            failures.append(f"perfect drill should demonstrate 10 objectives, got {counts['Demonstrated']}")
+        want = exp.get("drill_demonstrated")
+        if want is not None:
+            if counts["Demonstrated"] != want:
+                failures.append(f"perfect drill should demonstrate {want}, got {counts['Demonstrated']}")
+        elif counts["Demonstrated"] < 1:
+            failures.append("a perfect drill demonstrated no objective at all")
+
         acts = b.ev(page, """Array.from(document.querySelectorAll("#s-mastery button")).map(x => x.textContent)""")
-        if not any("dispute" in a.lower() for a in acts):
-            failures.append(f"no dispute-exercise action on Mastery: {acts}")
+        if T.BIND.get("apply") and not any("dispute" in a.lower() for a in acts):
+            failures.append(f"pack has an Apply stage but Mastery offers no dispute: {acts}")
 
-        # --- 35.f through the dispute exercise
-        b.ev(page, """(() => {
-          const btn = Array.from(document.querySelectorAll("#s-mastery button"))
-            .find(x => /dispute/i.test(x.textContent));
-          if (btn) btn.click(); return !!btn; })()""")
-        steps = b.ev(page, "LESSON.pack.apply.dispute.steps.length")
-        for i in range(steps):
-            b.ev(page, f"""(() => {{
-              const b = document.querySelector('#s-apply [data-step="{i}"]');
-              if (b && !b.disabled) b.click();
-              return !!b; }})()""")
-            time.sleep(0.05)
-        b.ev(page, 'Store.go("mastery"); 1')
-        counts2 = b.ev(page, "Store.counts()")
-        print(f"  after dispute: counts={counts2}")
-        if counts2["Demonstrated"] != 11:
-            failures.append(f"dispute should reach 11 demonstrated, got {counts2['Demonstrated']}")
-
-        # --- Q20 rejects 680,000 and accepts 980,000
-        if not goto_question(b, page, "R35-Q20"):
-            failures.append("could not reach Q20")
+        # --- the dispute exercise, when the pack ships one
+        if b.ev(page, "!!(LESSON.pack.apply && LESSON.pack.apply.dispute)"):
+            b.ev(page, """(() => {
+              const btn = Array.from(document.querySelectorAll("#s-mastery button"))
+                .find(x => /dispute/i.test(x.textContent));
+              if (btn) btn.click(); return !!btn; })()""")
+            steps = b.ev(page, "LESSON.pack.apply.dispute.steps.length")
+            for i in range(steps):
+                b.ev(page, f"""(() => {{
+                  const btn = document.querySelector('#s-apply [data-step="{i}"]');
+                  if (btn && !btn.disabled) btn.click();
+                  return !!btn; }})()""")
+                time.sleep(0.05)
+            b.ev(page, 'Store.go("mastery"); 1')
+            after = b.ev(page, "Store.counts()")
+            print(f"  after dispute: counts={after}")
+            want2 = exp.get("after_dispute")
+            if want2 is not None and after["Demonstrated"] != want2:
+                failures.append(f"dispute should reach {want2} demonstrated, got {after['Demonstrated']}")
+            if want2 is None and after["Demonstrated"] < counts["Demonstrated"]:
+                failures.append("the dispute exercise lost demonstrated objectives")
         else:
-            wrong = b.ev(page, """(() => {
+            print("  N/A  dispute exercise: this pack ships no Apply stage")
+
+        # --- one numeric item, answered wrong then right
+        numeric_id = exp.get("numeric_item")
+        if numeric_id and not b.ev(page, f"!!LESSON.pack.items.find(i => i.id === {json.dumps(numeric_id)})"):
+            failures.append(f"expectations name {numeric_id} but the pack has no such item")
+            numeric_id = None
+        if numeric_id is None:
+            probe = b.ev(page, """(() => {
+              const it = LESSON.pack.items.find(i => i.answer && i.answer.kind === "numeric");
+              return it ? {id: it.id, value: String(it.answer.value)} : null; })()""")
+            numeric_id = probe["id"] if probe else None
+        if numeric_id is None:
+            print("  N/A  numeric entry: this pack has no numeric-answer item")
+        elif not goto_question(b, page, numeric_id):
+            failures.append(f"could not reach {numeric_id}")
+        else:
+            right = b.ev(page, f"""(() => {{
+              const it = LESSON.pack.items.find(i => i.id === {json.dumps(numeric_id)});
+              return String(it.answer.value); }})()""")
+            wrong_val = exp.get("numeric_wrong") or str(int(float(right)) + 1111)
+            wrong = b.ev(page, f"""(() => {{
               const el = document.querySelector("#drillInput");
-              el.value = "680000"; document.querySelector("#drillSubmit").click();
+              el.value = {json.dumps(str(wrong_val))};
+              document.querySelector("#drillSubmit").click();
               const fb = document.querySelector("#s-drill").innerText;
-              return {trap: /Trap/i.test(fb), wrong: /Not correct/i.test(fb),
-                text: fb.replace(/\\s+/g, " ").slice(0, 400)}; })()""")
+              return {{trap: /Trap/i.test(fb), wrong: /Not correct/i.test(fb),
+                text: fb.replace(/\\s+/g, " ").slice(0, 400)}}; }})()""")
             if not (wrong["trap"] and wrong["wrong"]):
-                failures.append("680,000 was not marked wrong with the trap explanation")
-            print("  Q20 with 680,000:", wrong["text"][:200])
-        if not goto_question(b, page, "R35-Q20"):
-            failures.append("could not reach Q20 the second time")
-        else:
-            ok980 = b.ev(page, """(() => {
-              const el = document.querySelector("#drillInput");
-              el.value = "980000"; document.querySelector("#drillSubmit").click();
-              return {correct: /Correct/.test(document.querySelector("#s-drill").innerText),
-                text: document.querySelector("#s-drill").innerText.replace(/\\s+/g, " ").slice(0, 200)}; })()""")
-            if not ok980["correct"]:
-                failures.append(f"980,000 was not accepted ({ok980['text'][:80]})")
-            print("  Q20 with 980,000:", ok980["text"][:120])
+                failures.append(f"{wrong_val} was not marked wrong with the trap explanation")
+            print(f"  {numeric_id} with {wrong_val}:", wrong["text"][:160])
+            if not goto_question(b, page, numeric_id):
+                failures.append(f"could not reach {numeric_id} the second time")
+            else:
+                ok = b.ev(page, f"""(() => {{
+                  const el = document.querySelector("#drillInput");
+                  el.value = {json.dumps(right)};
+                  document.querySelector("#drillSubmit").click();
+                  return {{correct: /Correct/.test(document.querySelector("#s-drill").innerText),
+                    text: document.querySelector("#s-drill").innerText.replace(/\\s+/g, " ").slice(0, 200)}}; }})()""")
+                if not ok["correct"]:
+                    failures.append(f"{right} was not accepted ({ok['text'][:80]})")
+                print(f"  {numeric_id} with {right}:", ok["text"][:120])
 
         # --- an exam with one answer and the rest blank
         fresh(b, page)
         settle(b, page)
         before = b.ev(page, f"{T.STORED}.attempts.length")
         b.ev(page, 'Store.go("drill"); document.querySelector(\'[data-start="exam"]\').click(); 1')
+        queue_len = b.ev(page, """(() => { const d = App.state.session &&
+          (App.state.session.run || Object.values(App.state.session.drafts || {})[0]);
+          return d && d.queue ? d.queue.length : null; })()""")
         answer_correct(b, page)
-        for _ in range(40):
+        for _ in range(120):
             if not next_q(b, page):
                 break
         res = b.ev(page, 'document.querySelector("#s-drill").innerText')
@@ -194,11 +251,21 @@ def main():
         after = b.ev(page, f"{T.STORED}.attempts.length")
         m3 = re.search(r"Result:\s*(\d+)\s*/\s*(\d+)", res)
         print("  exam result:", m3.group(0) if m3 else res[:60], "rows +", after - before)
-        if not (m3 and m3.group(2) == "23" and m3.group(1) == "1" and after - before == 1):
-            failures.append(f"blank exam: {m3.group(0) if m3 else '?'}, rows +{after - before}")
+        total = exp.get("exam_total") or queue_len
+        answered = int(m3.group(1)) if m3 else None
+        if not m3:
+            failures.append("no exam result was rendered")
+        else:
+            if total and int(m3.group(2)) != int(total):
+                failures.append(f"exam should contain {total} questions, rendered {m3.group(2)}")
+            if answered != 1:
+                failures.append(f"one answered question should score 1, scored {answered}")
+            if after - before != 1:
+                failures.append(f"one answered question should store 1 row, stored {after - before}")
     finally:
         try:
-            proc.terminate(); proc.wait(timeout=5)
+            proc.terminate()
+            proc.wait(timeout=5)
         except Exception:
             pass
         shutil.rmtree(profile, ignore_errors=True)

@@ -300,31 +300,45 @@ python lesson/release.py --no-browser      # offline machine: everything except 
 python lesson/release.py --packs r35-collateral
 ```
 
-It prints one row per gate — `PASS`, `FAIL` or `NOT VERIFIED`, never a silent skip — and writes
-`outputs/release-gate.json` with the artifact digests, sizes and the observation behind each row. Exit code is
-1 if any gate fails, so it can gate a commit. A browser gate reports `NOT VERIFIED` when Chrome absents
-itself or nothing is serving `http://127.0.0.1:8765`; a source gate reports `NOT VERIFIED` unless every ledger
-row's `page_basis` is `printed-page`. That gate checks the *declared basis*, not the book: it cannot tell an
-honest `printed-page` from an optimistic one, so changing the label is bookkeeping, and only inspecting the
-cited edition justifies it.
+It resolves the selection once and prints one row per gate per pack — `PASS`, `FAIL`, `NOT VERIFIED` or a
+justified `N/A`, never a silent skip. An unknown `--packs` name exits 2 and names it; only the selected packs
+are built. Each row carries the command that produced it, its exit status and the first actionable failure,
+and the run writes `outputs/release-gate.json` plus `outputs/release-gate.md`.
+
+Exit code is 1 if any gate fails. It is **0 with the release still marked INCOMPLETE** when a required gate is
+unverified — a `--no-browser` run is a partial check, and a suite that could not run (no Chrome, no server,
+`websockets` missing) is `NOT VERIFIED`, never a pass. A browser suite that starts and then fails or times out
+is `FAIL`.
 
 | Gate | Runs |
 |---|---|
-| structure and coverage | `lesson/validate.py` on every pack |
-| reproducibility | `lesson/build.py --all` twice, byte compare |
-| shared tests and recovery | `lesson/tests/run_tests.py` (runtime units, per-pack recovery, validator self-test, harness, output shape) |
-| persistence | `lesson/tests/two_tab_check.py` |
-| persistence (reset, retry) | `lesson/tests/persistence_check.py` — run once per built artifact |
-| learner mechanics | `lesson/tests/learner_smoke.py` — run once per built artifact |
-| persistence contention | `lesson/tests/contention_check.py` |
-| learner path | `lesson/tests/browser_regression.py` |
-| ui and delivery | `lesson/tests/ui_widths.py` — 1440×900 and 390×844, four stages, no horizontal overflow |
-| source fidelity | ledger rows in each `pack.json` |
+| structure and coverage | `lesson/validate.py`, once per selected pack |
+| reproducibility | `lesson/build.py --pack` per pack, twice, comparing artifact set, bytes and hashes |
+| shared tests and recovery | `lesson/tests/run_tests.py --packs <selected>` |
+| numeric check coverage | every numeric key must have a `check` block that reproduces it |
+| persistence (reset, retry) | `lesson/tests/persistence_check.py`, per artifact |
+| learner mechanics | `lesson/tests/learner_smoke.py`, per artifact |
+| persistence | `lesson/tests/two_tab_check.py`, per artifact |
+| persistence contention | `lesson/tests/contention_check.py`, per artifact |
+| learner path | `lesson/tests/browser_regression.py`, per artifact |
+| ui and delivery | `lesson/tests/ui_widths.py`, per artifact — 1440×900 and 390×844 |
+| source fidelity | ledger rows in each `pack.json`: `verified`, `locator` and `page_basis` |
 
-Two negative tests prove the gate can fail: setting Q20's answer to `680000` makes structure, build and tests
-fail and the command exit 1; setting every source's `page_basis` to `printed-page` flips source fidelity to
-PASS, which is how the row is known to be live rather than decorative. Both were run on 2026-12-02 and
-reverted.
+None of the shared browser suites names an item from a particular chapter: they bind to the opened page,
+read `reading.key`, objectives and item variants, and pick their targets from that pack. A chapter that wants
+numbers pinned (drill totals, a named numeric item, exam length) writes them in
+`chapters/<pack>/browser_expectations.json` beside the private pack — Reading 35's file holds 10 → 11
+demonstrated, a 23-question exam, and Q20 rejecting 680,000 for 980,000.
+
+The source gate checks that each ledger row is `verified` **and** names a locator and a page basis. It cannot
+tell an honest row from an optimistic one — only inspecting the cited edition can — so it reports
+`NOT VERIFIED` while any row is unproven and names the affected objectives and item count. The synthetic
+fixture reports `N/A`: no inspection is claimed for it.
+
+Three negative tests prove the gate can fail: setting Q20's answer to `680000` fails structure and build;
+setting a ledger row to `verified: false` with `page_basis: printed-page` makes source fidelity `NOT
+VERIFIED` instead of passing on the label; and an attempt from a pre-reset exam run is dropped where the old
+filter kept it (see `case_reset_invalidates_run_evidence`). All three were run and reverted on a branch.
 
 ### 3.2b Starting the next chapter
 
@@ -336,8 +350,10 @@ reverted.
 3. `python lesson/release.py --packs <slug>`. Expect `structure`, `reproducibility`, `shared tests`,
    `persistence (reset, retry)` and `learner mechanics` to run with no extra wiring. `source fidelity` stays
    NOT VERIFIED until pages are inspected — that is the normal starting state, not a failure.
-4. Only then write the pack's own semantic test (counts, disputed item, numeric key) beside
-   `browser_regression.py`, and add its IDs to that file, never to the shared suites.
+4. Only then pin the numbers that matter for this chapter in `chapters/<slug>/browser_expectations.json`
+   (`drill_demonstrated`, `after_dispute`, `exam_total`, `numeric_item`, `numeric_wrong`). Never add a chapter's
+   item id to a shared suite: the suites bind to the opened page, and the file is where a chapter's own
+   numbers live.
 
 What a new chapter inherits automatically: the runtime, the write transaction, reset and retry rules, exam
 evidence rules, retired-evidence filtering, the width and delivery checks, and the gate report. What it must

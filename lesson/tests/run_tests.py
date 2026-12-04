@@ -9,6 +9,7 @@ runbook's "Verification" section for the exact steps.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import pathlib
@@ -34,8 +35,7 @@ def run_node() -> None:
     results.append(("runtime unit tests", "PASS" if proc.returncode == 0 else "FAIL", summary))
 
 
-def check_packs() -> list[pathlib.Path]:
-    packs = sorted((ROOT / "chapters").glob("*/pack.json"))
+def check_packs(packs: list[pathlib.Path]) -> list[pathlib.Path]:
     for p in packs:
         rep = validate(p)
         detail = f"{len(rep.errors)} errors, {len(rep.warnings)} warnings"
@@ -89,10 +89,9 @@ def check_outputs(packs: list[pathlib.Path]) -> None:
         ))
 
 
-def run_recovery() -> None:
+def run_recovery(packs: list[pathlib.Path]) -> None:
     """Miss -> retry -> demonstrate -> retain, against the real pack."""
-    pairs = sorted((ROOT / "chapters").glob("*/pack.json"))
-    for pack in pairs:
+    for pack in packs:
         proc = subprocess.run(
             ["node", str(ROOT / "lesson" / "tests" / "recovery.test.cjs"), str(pack)],
             capture_output=True, text=True,
@@ -115,10 +114,28 @@ def run_validator_selftest() -> None:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--packs", nargs="*", default=[],
+                    help="pack directories under chapters/ (default: all)")
+    args = ap.parse_args()
+
+    available = {p.parent.name: p for p in sorted((ROOT / "chapters").glob("*/pack.json"))}
+    if args.packs:
+        missing = [n for n in args.packs if n not in available]
+        if missing:
+            print(f"unknown pack: {', '.join(missing)}")
+            return 2
+        packs = [available[n] for n in args.packs]
+    else:
+        packs = list(available.values())
+    if not packs:
+        print("no packs found")
+        return 2
+
     run_node()
-    run_recovery()
+    run_recovery(packs)
     run_validator_selftest()
-    packs = check_packs()
+    check_packs(packs)
     check_determinism(packs)
     check_outputs(packs)
 
