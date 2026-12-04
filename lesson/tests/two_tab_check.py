@@ -416,6 +416,65 @@ def case_learn_reset_and_two_tabs(b, A, B):
     seed(b, A, B)                               # leave no reset behind for the next case
 
 
+def import_doc(b, sid, doc):
+    """Hand the page a progress document through its own import control."""
+    return b.ev(sid, """(() => {
+      const f = new File([%s], "import.json", {type: "application/json"});
+      const dt = new DataTransfer(); dt.items.add(f);
+      const input = document.querySelector("#importFile");
+      if (!input) return "no-input";
+      input.files = dt.files; input.dispatchEvent(new Event("change", {bubbles: true}));
+      return "ok";
+    })()""" % json.dumps(json.dumps(doc)))
+
+
+def case_import_keeps_newer_evidence(b, A, B):
+    """Importing an older export must not cost the learner what they have done since."""
+    seed(b, A, B)
+    b.ev(A, 'Store.go("drill"); 1')
+    b.ev(A, "(() => { const b = document.querySelector('[data-start=\"practice\"]'); if (b) b.click(); return 1; })()")
+    answer_here(b, A)
+    settle(b, A)
+    newer = b.ev(A, f"{STORED}.attempts.map(a => a.attempt_id)") or []
+    if not newer:
+        return skip("an older import does not replace newer evidence", "no attempt could be answered")
+
+    b.ev(A, 'Store.go("mastery"); 1')
+    # A real export: the document the page itself would write, back-dated. Its rows keep their
+    # shape and its drafts stay in place, so this exercises the validator, not a stub.
+    outcome = b.ev(A, """(() => {
+      const doc = JSON.parse(localStorage.getItem(Store.KEY));
+      if (!doc) return "no-doc";
+      doc.attempts = (doc.attempts || []).map(function (a, i) {
+        const c = Object.assign({}, a);
+        c.attempt_id = "old-export-" + i;
+        c.ts = "2026-11-01T09:00:00.000Z";
+        c.local_date = "2026-11-01";
+        return c;
+      });
+      doc.saved_at = "2026-11-01T09:00:00.000Z";
+      const input = document.querySelector("#importFile");
+      if (!input) return "no-input";
+      const dt = new DataTransfer();
+      dt.items.add(new File([JSON.stringify(doc)], "older.json", {type: "application/json"}));
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change", {bubbles: true}));
+      return "ok";
+    })()""")
+    if outcome == "no-input":
+        return skip("an older import does not replace newer evidence", "the mastery stage exposes no import control")
+    if outcome == "no-doc":
+        return skip("an older import does not replace newer evidence", "nothing stored to export")
+    settle(b, A)
+    note = b.ev(A, "(document.querySelector('#ioMsg') || {}).textContent || ''")
+    got = b.ev(A, f"{STORED}.attempts.map(a => a.attempt_id)") or []
+    check(
+        "an older import does not replace newer evidence",
+        "old-export-0" in got and all(a in got for a in newer),
+        f"before={sorted(newer)} after={sorted(got)} note={note!r}",
+    )
+
+
 def case_stale_navigation(b, A, B):
     seed(b, A, B)
     first = b.ev(
@@ -801,6 +860,7 @@ def main():
             case_reset_invalidates_run_evidence,
             case_submitted_draft_cannot_reopen,
             case_learn_reset_and_two_tabs,
+            case_import_keeps_newer_evidence,
             case_simultaneous,
             case_exam_survives_other_tab,
             case_stale_exam_finish,

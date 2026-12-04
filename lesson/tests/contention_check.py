@@ -82,7 +82,10 @@ def case_import_under_lock(b, A, B):
     b.ev(A, 'Store.go("mastery"); 1')
     b.ev(A, LOCK_HOLD)
     b.ev(B, 'Store.go("mastery"); 1')
-    time.sleep(0.2)
+    for _ in range(50):                     # the stage has to render its import control first
+        if b.ev(B, "!!document.querySelector('#importFile')"):
+            break
+        time.sleep(0.1)
     b.ev(
         B,
         f"""(() => {{
