@@ -362,6 +362,60 @@ def case_submitted_draft_cannot_reopen(b, A, B):
     )
 
 
+def commit_recall(b, sid, rid):
+    """Answer the recall check for one card, the way the learner would."""
+    return b.ev(sid, """(() => {
+      const f = document.querySelector('.recall[data-recall="%s"]');
+      if (!f) return "no-form";
+      const opt = f.querySelector('.opt');
+      if (opt) { opt.click(); return "choice"; }
+      const inp = f.querySelector('input[name=answer]');
+      if (inp && inp.value === "") inp.value = "x";
+      const btn = f.querySelector('button[type=submit]');
+      if (btn) { btn.click(); return "typed"; }
+      return "nothing";
+    })()""" % rid)
+
+
+def case_learn_reset_and_two_tabs(b, A, B):
+    """A learn check belongs to the tab that saw it, and dies with a reset."""
+    seed(b, A, B)
+    ids = b.ev(A, "LESSON.pack.recall.map(r => r.id)")
+    if not ids or len(ids) < 3:
+        return skip("learn checks from two tabs survive a reset", "this pack has fewer than three recall checks")
+    b.ev(A, 'Store.go("learn"); 1')
+    b.ev(B, 'Store.go("learn"); 1')
+    if commit_recall(b, A, ids[0]) == "no-form":
+        return skip("learn checks from two tabs survive a reset", "the learn stage renders no recall form")
+
+    settle(b, A)
+    commit_recall(b, B, ids[1])
+    settle(b, B)
+    b.reload(A)
+    done = b.ev(A, "Object.keys(App.state.ui.recall_done || {})") or []
+    rows = b.ev(A, "App.state.attempts.filter(a => a.mode === 'recall').map(a => a.question_id)") or []
+    check(
+        "a check committed in one tab does not erase the other tab's check",
+        ids[0] in done and ids[1] in done and ids[0] in rows and ids[1] in rows,
+        f"done={sorted(done)} rows={sorted(rows)}",
+    )
+
+    b.ev(A, "Store.resetProgress()")            # the learner wipes progress in this tab
+    settle(b, A)
+    before = b.ev(A, "(App.state.ui.recall_done || {})[" + json.dumps(ids[2]) + "] || null")
+    commit_recall(b, B, ids[2])                 # a card B rendered before the reset
+    settle(b, B)
+    b.reload(A)
+    after = b.ev(A, "(App.state.ui.recall_done || {})[" + json.dumps(ids[2]) + "] || null")
+    rows2 = b.ev(A, "App.state.attempts.filter(a => a.question_id === " + json.dumps(ids[2]) + ").length") or 0
+    check(
+        "a learn card from before a reset cannot save after it",
+        after is None and rows2 == 0,
+        f"done={after!r} rows={rows2} (was {before!r} before the reset)",
+    )
+    seed(b, A, B)                               # leave no reset behind for the next case
+
+
 def case_stale_navigation(b, A, B):
     seed(b, A, B)
     first = b.ev(
@@ -746,6 +800,7 @@ def main():
             case_stale_run_after_reset,
             case_reset_invalidates_run_evidence,
             case_submitted_draft_cannot_reopen,
+            case_learn_reset_and_two_tabs,
             case_simultaneous,
             case_exam_survives_other_tab,
             case_stale_exam_finish,

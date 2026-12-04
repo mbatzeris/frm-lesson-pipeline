@@ -174,12 +174,40 @@
 
   function attemptAfterReset(a, resetAt) {
     if (!resetAt) return true;
+    // A card the learner was looking at when the reset happened belongs to the discarded
+    // period, even if its answer was only committed afterwards.
+    if (a && a.rendered_at && String(a.rendered_at) < String(resetAt)) return false;
     // An exam opened before a reset is not a later-day review: its answers are invalid
     // even when the learner only pressed submit afterwards. The run's start is the fact
     // that decides, exactly as it does for drafts.
     var start = a && (a.run_started_at || null);
     if (start) return String(start) > resetAt;
     return String((a && a.ts) || "") > resetAt;
+  }
+
+  // The per-item learn flags are maps inside one ui object: a shallow merge lets whichever
+  // tab writes last drop the other tab's entries. Merge them key by key instead.
+  var UI_MAPS = ["chunks_seen", "chunks_skipped", "recall_done", "desk_done", "risks_done"];
+  function mergeUi(base, incoming) {
+    var b = base || {}, m = incoming || {};
+    var out = Object.assign({}, b, m);
+    UI_MAPS.forEach(function (k) {
+      out[k] = Object.assign({}, b[k] || {}, m[k] || {});
+    });
+    out.seq_done = !!(b.seq_done || m.seq_done);
+    return out;
+  }
+
+  // Feedback shown for a check that predates the reset is no longer true: forget it so the
+  // card can be answered again under the new period.
+  function scrubRecall(ui, resetAt) {
+    if (!ui || !resetAt || !ui.recall_done) return ui;
+    Object.keys(ui.recall_done).forEach(function (id) {
+      var d = ui.recall_done[id] || {};
+      var seen = d.rendered_at || d.ts;
+      if (seen && String(seen) < String(resetAt)) delete ui.recall_done[id];
+    });
+    return ui;
   }
 
   function mergeInto(latest, mine) {
@@ -229,6 +257,14 @@
       });
     }
     out.session.drafts = pruneDrafts(outDrafts);
+    // A tab that has not yet seen the current reset is answering a page that predates it.
+    // Nothing it newly writes is evidence: only rows storage already had survive its commit.
+    var staleTab = !!(resetAt && (!mine.reset_at || String(mine.reset_at) < String(resetAt)));
+    if (staleTab) {
+      var knownIds = {};
+      (latest.attempts || []).forEach(function (a) { knownIds[a.attempt_id] = true; });
+      out.attempts = out.attempts.filter(function (a) { return knownIds[a.attempt_id]; });
+    }
     // A late answer from a stale copy of a run that was already finished in storage is not
     // evidence. Only runs that were terminal *before* this commit count: the tab that submits
     // is writing a run that was still active when it read storage, and keeps its own rows.
@@ -247,7 +283,8 @@
       if (mine.session.stage) out.session.stage = mine.session.stage;
       if ("question_id" in mine.session) out.session.question_id = mine.session.question_id;
     }
-    out.ui = stripTransient(Object.assign({}, out.ui || {}, mine.ui || {}));
+    out.ui = stripTransient(mergeUi(out.ui, mine.ui));
+    if (resetAt) scrubRecall(out.ui, resetAt);
     if (mine.legacy_imported) out.legacy_imported = true;
     if (mine.legacy_note) out.legacy_note = mine.legacy_note;
     return out;
@@ -369,9 +406,10 @@
     var mine = App.state;
     if (latest.reset_at && (!mine.reset_at || latest.reset_at > mine.reset_at)) mine.reset_at = latest.reset_at;
     var mergedRows = unionAttempts(latest.attempts, mine.attempts);
-    if (mine.reset_at) mergedRows = mergedRows.filter(function (a) { return String(a.ts || "") > mine.reset_at; });
+    if (mine.reset_at) mergedRows = mergedRows.filter(function (a) { return attemptAfterReset(a, mine.reset_at); });
     App.state.attempts = mergedRows;
-    App.state.ui = Object.assign({}, latest.ui || {}, mine.ui || {});
+    App.state.ui = mergeUi(latest.ui, mine.ui);
+    if (mine.reset_at) scrubRecall(App.state.ui, mine.reset_at);
     App.state.session = App.state.session || {};
     var adopted = Object.assign({}, (latest.session && latest.session.drafts) || {});
     var myActive = null;
@@ -431,6 +469,8 @@
     // rather than guessing from answer timestamps, which are always newer than the reset.
     if (o.run_id) attempt.run_id = o.run_id;
     if (o.run_started_at) attempt.run_started_at = o.run_started_at;
+    // A card that was already on screen when progress was wiped is not evidence afterwards.
+    if (o.rendered_at) attempt.rendered_at = o.rendered_at;
     var res = C.addAttempt(App.state, attempt);
     App.state.attempts = res.attempts;
     save();
@@ -656,9 +696,14 @@
     return txt.trim().split(/\s+/).filter(Boolean).length;
   }
 
+  // When the learner first saw a card in this page, not when it was last re-rendered: a
+  // background refresh must not make an old card look freshly written after a reset.
+  var recallShown = {};
+
   function recallBlock(r) {
     var done = App.state.ui.recall_done[r.id];
-    return '<form class="recall" data-recall="' + esc(r.id) + '">' +
+    var shown = recallShown[r.id] || (recallShown[r.id] = new Date().toISOString());
+    return '<form class="recall" data-recall="' + esc(r.id) + '" data-rendered="' + shown + '">' +
       '<div class="kicker">Check yourself</div>' +
       '<p class="q-stem">' + esc(r.prompt) + '</p>' +
       (r.kind === "choice"
@@ -702,12 +747,15 @@
     if (!response) return;
     var g = r.kind === "choice" ? C.gradeChoice(response, r.answer) :
       (r.kind === "numeric" ? C.gradeNumeric(response, r.answer) : C.gradeText(response, r.answer.accepted));
-    App.state.ui.recall_done[r.id] = { response: response, correct: g.correct };
+    var nowIso = new Date().toISOString();
+    var shown = form.getAttribute("data-rendered") || nowIso;
+    App.state.ui.recall_done[r.id] = { response: response, correct: g.correct, ts: nowIso, rendered_at: shown };
     // practice evidence only: recall answers never earn mastery credit
     record({
       id: r.id, objective: r.objective, subskills: [], correct_answer: r.answer,
       answer: r.answer, explanations: {}
-    }, response, { mode: "recall", fresh: false, help_used: ["learn-check"] });
+    }, response, { mode: "recall", fresh: false, help_used: ["learn-check"],
+                   ts: nowIso, rendered_at: shown });
     save();
     showRecallFeedback(form.querySelector("[data-fb]"), r, response);
     form.querySelectorAll("button,input").forEach(function (x) { x.disabled = true; });
