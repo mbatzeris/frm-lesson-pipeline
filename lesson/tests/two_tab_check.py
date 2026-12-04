@@ -475,6 +475,48 @@ def case_import_keeps_newer_evidence(b, A, B):
     )
 
 
+def case_exported_draft_restores(b, A, B):
+    """An export taken mid-run has to come back as that same run, not as a blank stage."""
+    seed(b, A, B)
+    b.ev(A, 'Store.go("drill"); 1')
+    b.ev(A, "(() => { const b = document.querySelector('[data-start=\"practice\"]'); if (b) b.click(); return 1; })()")
+    answer_here(b, A)
+    answer_here(b, A)
+    settle(b, A)
+    run = b.ev(A, """(() => { const r = Store.activeRun(); return r ? {
+        id: r.id, i: r.i, queue: r.queue, answers: Object.keys(r.answers || {}),
+        mode: r.mode, submitted: !!r.submitted } : null; })()""")
+    if not run or not run["answers"]:
+        return skip("an exported draft comes back as the same run", "no run could be opened and answered")
+
+    b.ev(A, 'Store.go("mastery"); 1')
+    payload = b.ev(A, "JSON.stringify(App.state)")
+    b.ev(A, "Store.resetProgress()")            # the learner wipes the profile, then restores it
+    settle(b, A)
+    gone = b.ev(A, "Store.activeRun()")
+    b.ev(A, 'Store.go("mastery"); 1')
+    b.ev(A, """(() => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([%s], "export.json", {type: "application/json"}));
+      const input = document.querySelector("#importFile");
+      input.files = dt.files; input.dispatchEvent(new Event("change", {bubbles: true}));
+      return 1; })()""" % json.dumps(payload))
+    settle(b, A)
+    back = b.ev(A, """(() => { const r = Store.activeRun(); return r ? {
+        id: r.id, i: r.i, queue: r.queue, answers: Object.keys(r.answers || {}),
+        mode: r.mode, submitted: !!r.submitted } : null; })()""")
+    b.reload(A)                                  # and it must still be there next time
+    kept = b.ev(A, "(() => { const r = Store.activeRun(); return r ? {id: r.id, i: r.i} : null; })()")
+    check(
+        "an exported draft comes back as the same run",
+        gone is None and back is not None and back["id"] == run["id"]
+        and kept is not None and kept["id"] == run["id"]
+        and back["queue"] == run["queue"] and back["answers"] == run["answers"]
+        and back["i"] == run["i"] and back["mode"] == run["mode"],
+        f"exported={ {k: run[k] for k in ('id','i','mode')} } restored={back and {k: back[k] for k in ('id','i','mode')} }",
+    )
+
+
 def case_stale_navigation(b, A, B):
     seed(b, A, B)
     first = b.ev(
@@ -607,18 +649,22 @@ def case_stale_exam_finish(b, A, B):
     }})()""",
     )
     b.reload(B)
-    for _ in range(40):
+    for _ in range(120):                        # walk the exam out, however slow the page is
         if not b.ev(B, "!!document.querySelector('#drillNext')"):
             break
         b.ev(B, "document.querySelector('#drillNext').click(); 1")
-        time.sleep(0.05)
+        time.sleep(0.1)
+    for _ in range(40):                         # and wait for the rows the finish writes
+        if q(4) in rows(b, B):
+            break
+        time.sleep(0.1)
     settle(b, B)
     final = rows(b, B)
     check(
         "a stale copy of a finished exam adds nothing and keeps later work",
         sorted(final) == sorted(set(final)) and q(4) in final
         and all(x in final for x in after_finish),
-        f"rows={len(final)}",
+        f"rows={len(final)} ids={sorted(final)} q4={q(4)} after={sorted(after_finish)} reset={b.ev(B, 'App.state.reset_at || ""')}",
     )
 
 
@@ -861,6 +907,7 @@ def main():
             case_submitted_draft_cannot_reopen,
             case_learn_reset_and_two_tabs,
             case_import_keeps_newer_evidence,
+            case_exported_draft_restores,
             case_simultaneous,
             case_exam_survives_other_tab,
             case_stale_exam_finish,

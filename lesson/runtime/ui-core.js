@@ -136,6 +136,32 @@
     return !!(d && (d.submitted === true || d.abandoned === true));
   }
 
+  // An export carries whatever run was open when it was written. Restoring it is a
+  // deliberate act now, so the copy is stamped with that moment: it survives the reset that
+  // may have happened in between, and the answers it collects afterwards count as new.
+  function adoptDrafts(imported) {
+    var taken = 0;
+    App.state.session = App.state.session || {};
+    App.state.session.drafts = App.state.session.drafts || {};
+    Object.keys(imported || {}).forEach(function (id) {
+      var inc = imported[id];
+      if (!inc || typeof inc !== "object" || !inc.id) return;
+      var mine = App.state.session.drafts[id];
+      if (mine && isTerminal(mine)) return;                  // a submitted run stays submitted
+      if (isTerminal(inc)) return;                           // never resurrect a finished run
+      if (mine && String(mine.updated_at || "") >= String(inc.updated_at || "")) return;
+      var copy = Object.assign({}, inc);
+      copy.restoredAt = new Date().toISOString();
+      copy.updated_at = copy.restoredAt;
+      App.state.session.drafts[id] = copy;
+      taken++;
+      if (!window.sessionStorage.getItem(ACTIVE_RUN_KEY)) {
+        try { window.sessionStorage.setItem(ACTIVE_RUN_KEY, id); } catch (e) { }
+      }
+    });
+    return taken;
+  }
+
   // Terminal drafts go first, oldest first, and an active run is never dropped — the
   // old code deleted the earliest keys whatever state those runs were in.
   function pruneDrafts(drafts) {
@@ -168,7 +194,7 @@
     if (!resetAt) return true;
     // A stale tab can edit a pre-reset exam, which gives the draft a fresh updated_at;
     // the run's start time is what says whether it belongs to this profile generation.
-    var started = run.startedAt || run.started_at || null;
+    var started = run.restoredAt || run.startedAt || run.started_at || null;
     return !!started && String(started) > resetAt;
   }
 
@@ -840,7 +866,7 @@
     renderRail: renderRail, renderNav: renderNav, go: go, itemCard: itemCard, bindItem: bindItem,
     blocks: blocks, byId: byId, byLo: byLo, esc: esc, $: $, $$: $$,
     saveDraft: saveDraft, activeRun: activeRun, clearDraft: clearDraft, preferredStage: preferredStage,
-    flush: flush, saveStatus: saveStatus, resetProgress: resetProgress,
+    flush: flush, saveStatus: saveStatus, resetProgress: resetProgress, adoptDrafts: adoptDrafts,
     refreshFromStorage: refreshFromStorage, tab: TAB
   };
 })();

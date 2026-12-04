@@ -777,7 +777,7 @@
           itemVersion: a.version || null,
           attempt_id: "att-" + run.id + "-" + r.item.id,
           run_id: run.id,
-          run_started_at: run.startedAt || null
+          run_started_at: run.restoredAt || run.startedAt || null
         });
       });
       run.legacyRows = legacy;
@@ -919,6 +919,8 @@
       catch (err) { if (msg) msg.textContent = "Import rejected: " + err.message + ". Nothing was changed."; return; }
       var merged = C.mergeProgress(App.state, data);
       App.state.attempts = merged.attempts;
+      // an export also carries the run that was open when it was written
+      var restored = Store.adoptDrafts(data.session && data.session.drafts);
       // an export can be older than the current bank: apply the same version rules
       // it would get on load, before anything is written or counted
       var flaggedOnImport = supersedeNow();
@@ -934,6 +936,7 @@
         } else {
           m2.textContent = "Imported " + merged.added + " new attempt(s); " + merged.skipped +
             " already present." +
+            (restored ? " Restored " + restored + " unfinished run(s)." : "") +
             (flaggedOnImport ? " " + flaggedOnImport + " superseded by a newer question version." : "");
         }
       });
