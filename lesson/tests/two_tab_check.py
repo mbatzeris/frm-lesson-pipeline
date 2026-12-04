@@ -86,7 +86,10 @@ class Browser:
             awaitPromise=True,
         )
         if "exceptionDetails" in r:
-            raise RuntimeError(r["exceptionDetails"].get("text") or r["exceptionDetails"])
+            det = r["exceptionDetails"]
+            raise RuntimeError(
+                (det.get("exception") or {}).get("description") or det.get("text") or str(det)
+            )
         return r.get("result", {}).get("value")
 
     def goto(self, sid, url=URL, tries=60):
@@ -316,6 +319,46 @@ def case_reset_invalidates_run_evidence(b, A, B):
         "an exam opened before a reset leaves no evidence, whatever its answer times",
         keep == ["kept-practice"],
         f"kept={keep}",
+    )
+
+
+def case_submitted_draft_cannot_reopen(b, A, B):
+    """Once a run is submitted, a stale tab editing the same draft cannot reopen it."""
+    seed(b, A, B)
+    b.ev(B, 'Store.go("drill"); document.querySelector(\'[data-start="exam"]\').click(); 1')
+    answer_here(b, B)
+    settle(b, B)
+    run_id = b.ev(B, "App.state.session.run && App.state.session.run.id")
+    key = b.ev(B, "Object.keys(sessionStorage).filter(function(k){return sessionStorage.getItem(k)==="
+                  + json.dumps(run_id) + "})[0]") if run_id else None
+    if not run_id or not key:
+        return skip("a submitted draft cannot be reopened by a stale tab",
+                    "the second tab did not open an exam run")
+    # A duplicated tab inherits the active-run pointer, so both tabs now hold the same draft.
+    b.ev(A, "sessionStorage.setItem(" + json.dumps(key) + ", " + json.dumps(run_id) + "); 1")
+    b.reload(A)
+    b.ev(A, 'Store.go("drill"); 1')
+    for _ in range(200):
+        if not advance(b, A):
+            break
+    settle(b, A)
+    accepted = b.ev(A, f"JSON.stringify(App.state.session.drafts[{json.dumps(run_id)}] || null)")
+    rows_accepted = sorted(rows(b, A))
+    # the stale tab answers one more question and finishes its own copy of the same run
+    answer_here(b, B)
+    for _ in range(200):
+        if not advance(b, B):
+            break
+    settle(b, B)
+    b.reload(A)
+    after = b.ev(A, f"JSON.stringify(App.state.session.drafts[{json.dumps(run_id)}] || null)")
+    stayed = json.loads(after) if after else {}
+    check(
+        "a submitted draft cannot be reopened by a stale tab",
+        bool(run_id) and after == accepted and sorted(rows(b, A)) == rows_accepted
+        and stayed.get("submitted") is True,
+        f"run={run_id} submitted={stayed.get('submitted')} "
+        f"same={after == accepted} rows={len(rows(b, A))}",
     )
 
 
@@ -697,6 +740,7 @@ def main():
             case_stale_navigation,
             case_stale_run_after_reset,
             case_reset_invalidates_run_evidence,
+            case_submitted_draft_cannot_reopen,
             case_simultaneous,
             case_exam_survives_other_tab,
             case_stale_exam_finish,

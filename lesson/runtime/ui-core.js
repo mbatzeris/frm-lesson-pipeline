@@ -132,6 +132,10 @@
     try { return window.sessionStorage.getItem(ACTIVE_RUN_KEY); } catch (e) { return null; }
   }
 
+  function isTerminal(d) {
+    return !!(d && (d.submitted === true || d.abandoned === true));
+  }
+
   // Terminal drafts go first, oldest first, and an active run is never dropped — the
   // old code deleted the earliest keys whatever state those runs were in.
   function pruneDrafts(drafts) {
@@ -210,8 +214,14 @@
     var outDrafts = Object.assign({}, out.session.drafts || {});
     var mineActive = myActiveRun();
     Object.keys(mineDrafts).forEach(function (id) {
-      if (id === mineActive) outDrafts[id] = mineDrafts[id];
-      else if (!outDrafts[id]) outDrafts[id] = mineDrafts[id];
+      var stored = outDrafts[id];
+      var incoming = mineDrafts[id];
+      // A submitted run is final. A stale tab that was editing the same draft cannot put it
+      // back into play, and a second finish does not replace the submission already accepted.
+      if (stored && isTerminal(stored)) return;
+      if (incoming && isTerminal(incoming)) { outDrafts[id] = incoming; return; }
+      if (id === mineActive) outDrafts[id] = incoming;
+      else if (!stored) outDrafts[id] = incoming;
     });
     if (resetAt) {
       Object.keys(outDrafts).forEach(function (id) {
@@ -219,6 +229,20 @@
       });
     }
     out.session.drafts = pruneDrafts(outDrafts);
+    // A late answer from a stale copy of a run that was already finished in storage is not
+    // evidence. Only runs that were terminal *before* this commit count: the tab that submits
+    // is writing a run that was still active when it read storage, and keeps its own rows.
+    var wasFinished = {};
+    Object.keys((latest.session && latest.session.drafts) || {}).forEach(function (id) {
+      if (isTerminal(latest.session.drafts[id])) wasFinished[id] = true;
+    });
+    if (Object.keys(wasFinished).length) {
+      var already = {};
+      (latest.attempts || []).forEach(function (a) { already[a.attempt_id] = true; });
+      out.attempts = out.attempts.filter(function (a) {
+        return !(a.run_id && wasFinished[a.run_id] && !already[a.attempt_id]);
+      });
+    }
     if (mine.session) {
       if (mine.session.stage) out.session.stage = mine.session.stage;
       if ("question_id" in mine.session) out.session.question_id = mine.session.question_id;
