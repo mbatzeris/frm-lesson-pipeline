@@ -692,7 +692,12 @@ def case_versions(b, A, B):
         return
     b.ev(A, script)
     settle(b, A)
-    out = b.ev(A, f"{STORED}.attempts.map(a => [a.attempt_id, !!a.superseded, a.evidence_version])")
+    out = []
+    for _ in range(50):                                # the import is async: wait for its rows
+        out = b.ev(A, f"{STORED}.attempts.map(a => [a.attempt_id, !!a.superseded, a.evidence_version])")
+        if out:
+            break
+        time.sleep(0.1)
     retired = sorted(r[0] for r in out if r[1])
     live = sorted(r[0] for r in out if not r[1])
     check(
