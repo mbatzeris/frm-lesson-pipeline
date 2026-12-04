@@ -995,15 +995,35 @@
       Store.renderRail();
       if (App.state.session && App.state.session.stage === "mastery") renderMastery();
     });
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) return;
-      // a tab can come back after midnight: the date and the due queue move with it
-      App.today = C.localDate(new Date().toISOString());
+    // A page can stay visible across midnight. The date, the due state and the review
+    // queue have to move with the clock, not with the next navigation: nothing here
+    // waits for the learner to click something.
+    function syncToday() {
+      var today = C.localDate(new Date().toISOString());
+      var moved = today !== App.today;
+      App.today = today;
+      if (!moved) return false;
       Store.refreshFromStorage();
       var st = App.state.session && App.state.session.stage;
       if (st === "mastery") renderMastery();
       else if (st === "drill") renderDrill();
       Store.renderRail();
+      return true;
+    }
+    window.setInterval(syncToday, 5000);
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) return;
+      // a tab can come back after midnight: the date and the due queue move with it
+      var today = C.localDate(new Date().toISOString());
+      if (today === App.today) {
+        Store.refreshFromStorage();
+        var st0 = App.state.session && App.state.session.stage;
+        if (st0 === "mastery") renderMastery();
+        else if (st0 === "drill") renderDrill();
+        Store.renderRail();
+      } else {
+        syncToday();
+      }
     });
   }
 

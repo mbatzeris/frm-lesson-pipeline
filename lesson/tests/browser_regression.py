@@ -164,59 +164,6 @@ def main():
         elif counts["Demonstrated"] < 1:
             failures.append("a perfect drill demonstrated no objective at all")
 
-        # --- the review queue spends its slots on credit the learner still needs: a distinct
-        # missing subskill, and an item that can actually earn it (application objectives only
-        # award credit through application items). Computed from the pack, not from fixed ids.
-        queue = b.ev(page, """(() => {
-          const out = [];
-          LESSON.pack.objectives.forEach(function (o) {
-            if (!o.application) return;
-            const items = LESSON.pack.items.filter(i => i.objective === o.id);
-            const sids = (o.subskills || []).map(s => s.id);
-            if (sids.length < 2) return;
-            const seedFor = function (keep) {
-              return sids.slice(0, keep).map(function (sid, n) {
-                const it = items.find(i => i.applied === true && (i.subskills || []).indexOf(sid) !== -1);
-                return it ? {attempt_id: "seed-" + sid, question_id: it.id, objective_id: o.id,
-                  subskills: [sid], correct: true, mode: "practice", fresh: true, applied: true,
-                  case_id: "seed-case-" + n, local_date: "2026-12-01",
-                  ts: "2026-12-01T09:0" + n + ":00.000Z"} : null;
-              }).filter(Boolean);
-            };
-            const pick = function (rows) {
-              return FRMCore.pickReviewItems(o, LESSON.pack.items, rows, "2026-12-02", 2);
-            };
-            const none = pick([]);
-            const one = pick(seedFor(sids.length - 1));
-            const gap = sids.slice(sids.length - 1);
-            out.push({
-              objective: o.id, missing: FRMCore.missingSubskills(o, []),
-              none: none.map(i => ({id: i.id, applied: !!i.applied, skills: i.subskills || []})),
-              one: one.map(i => ({id: i.id, applied: !!i.applied, skills: i.subskills || []})),
-              gap: gap
-            });
-          });
-          return out;
-        })()""") or []
-        for row in queue:
-            picked = row["none"][:2]
-            covered = {s for it in picked for s in it["skills"] if s in row["missing"]}
-            if len(row["missing"]) >= 2 and len(covered) < min(2, len(picked)):
-                failures.append(
-                    f"{row['objective']}: the queue repeated a subskill — picked {[i['id'] for i in picked]}")
-            late = row["one"]
-            if any(not i["applied"] for i in late):
-                failures.append(
-                    f"{row['objective']}: queued an item that cannot earn application credit — {[i['id'] for i in late]}")
-            if late and not any(set(i["skills"]) & set(row["gap"]) for i in late):
-                failures.append(
-                    f"{row['objective']}: the queue ignores the subskill still missing ({row['gap']}) — "
-                    f"{[i['id'] for i in late]}")
-        if queue:
-            print(f"  review queue checked on {len(queue)} application objective(s)")
-        else:
-            print("  N/A  review queue: this pack has no application objective with two subskills")
-
         acts = b.ev(page, """Array.from(document.querySelectorAll("#s-mastery button")).map(x => x.textContent)""")
         if T.BIND.get("apply") and not any("dispute" in a.lower() for a in acts):
             failures.append(f"pack has an Apply stage but Mastery offers no dispute: {acts}")
@@ -315,6 +262,117 @@ def main():
                 failures.append(f"one answered question should score 1, scored {answered}")
             if after - before != 1:
                 failures.append(f"one answered question should store 1 row, stored {after - before}")
+        # --- the review queue spends its slots on credit the learner still needs: a distinct
+        # missing subskill, and an item that can actually earn it (application objectives only
+        # award credit through application items). Computed from the pack, not from fixed ids.
+        queue = b.ev(page, """(() => {
+          const out = [];
+          LESSON.pack.objectives.forEach(function (o) {
+            if (!o.application) return;
+            const items = LESSON.pack.items.filter(i => i.objective === o.id);
+            const sids = (o.subskills || []).map(s => s.id);
+            if (sids.length < 2) return;
+            const seedFor = function (keep) {
+              return sids.slice(0, keep).map(function (sid, n) {
+                const it = items.find(i => i.applied === true && (i.subskills || []).indexOf(sid) !== -1);
+                return it ? {attempt_id: "seed-" + sid, question_id: it.id, objective_id: o.id,
+                  subskills: [sid], correct: true, mode: "practice", fresh: true, applied: true,
+                  case_id: "seed-case-" + n, local_date: "2026-12-01",
+                  ts: "2026-12-01T09:0" + n + ":00.000Z"} : null;
+              }).filter(Boolean);
+            };
+            const pick = function (rows) {
+              return FRMCore.pickReviewItems(o, LESSON.pack.items, rows, "2026-12-02", 2);
+            };
+            const none = pick([]);
+            const one = pick(seedFor(sids.length - 1));
+            const gap = sids.slice(sids.length - 1);
+            out.push({
+              objective: o.id, missing: FRMCore.missingSubskills(o, []),
+              none: none.map(i => ({id: i.id, applied: !!i.applied, skills: i.subskills || []})),
+              one: one.map(i => ({id: i.id, applied: !!i.applied, skills: i.subskills || []})),
+              gap: gap
+            });
+          });
+          return out;
+        })()""") or []
+        for row in queue:
+            picked = row["none"][:2]
+            covered = {s for it in picked for s in it["skills"] if s in row["missing"]}
+            if len(row["missing"]) >= 2 and len(covered) < min(2, len(picked)):
+                failures.append(
+                    f"{row['objective']}: the queue repeated a subskill — picked {[i['id'] for i in picked]}")
+            late = row["one"]
+            if any(not i["applied"] for i in late):
+                failures.append(
+                    f"{row['objective']}: queued an item that cannot earn application credit — {[i['id'] for i in late]}")
+            if late and not any(set(i["skills"]) & set(row["gap"]) for i in late):
+                failures.append(
+                    f"{row['objective']}: the queue ignores the subskill still missing ({row['gap']}) — "
+                    f"{[i['id'] for i in late]}")
+        if queue:
+            print(f"  review queue checked on {len(queue)} application objective(s)")
+        else:
+            print("  N/A  review queue: this pack has no application objective with two subskills")
+
+        # --- Athens midnight while the page stays open: no reload, no navigation
+        b.ev(page, 'Store.go("drill"); 1')
+        b.ev(page, "(() => { const s = document.querySelector('[data-start=\"practice\"]'); if (s) s.click(); return 1; })()")
+        answered = answer_correct(b, page)
+        b.ev(page, 'Store.go("mastery"); 1')
+        view = """(() => ({today: App.today,
+            overdue: LESSON.pack.objectives.filter(o => Store.reviewOf(o).overdue).map(o => o.id),
+            review: !!document.querySelector("#startReview"),
+            stage: (App.state.session || {}).stage,
+            sentinel: window.__stay || 0}))()"""
+        before = b.ev(page, "window.__stay = 7; " + view)
+        b.ev(page, """(() => {
+          const Real = Date, shift = 24 * 3600 * 1000;
+          function Fake() {
+            if (!arguments.length) return new Real(Real.now() + shift);
+            const a = Array.prototype.slice.call(arguments);
+            return new (Function.prototype.bind.apply(Real, [null].concat(a)))();
+          }
+          Fake.prototype = Real.prototype;
+          Fake.now = function () { return Real.now() + shift; };
+          Fake.parse = Real.parse; Fake.UTC = Real.UTC;
+          window.Date = Fake; return 1; })()""")
+        after = before
+        for _ in range(20):                     # the page has to notice by itself
+            time.sleep(0.5)
+            after = b.ev(page, view)
+            if after["today"] != before["today"]:
+                break
+        ok_midnight = (after["today"] != before["today"]
+                       and after["sentinel"] == 7 and after["stage"] == before["stage"]
+                       and len(after["overdue"]) > len(before["overdue"]))
+        if ok_midnight:
+            print("  ok  the due state follows Athens midnight with the page left open")
+        else:
+            failures.append(
+                "the page did not follow Athens midnight with the page left open: "
+                f"before={before['today']} overdue={before['overdue']} → "
+                f"after={after['today']} overdue={after['overdue']} reloaded={after['sentinel'] != 7}")
+
+        # --- an answer keeps the local date it was committed on, even after midnight.
+        # This is the same commit path an exam answer takes: record() stamps the row with
+        # the day the answer is committed, not with the day the run was opened.
+        b.ev(page, """(() => { const it = LESSON.pack.items[0];
+          const key = it.correct_answer != null ? it.correct_answer : String(it.answer.value);
+          Store.record(it, key, {mode: "practice", applied: false, correct: true}); return 1; })()""")
+        time.sleep(0.4)
+        days = b.ev(page, "(App.state.attempts || []).map(a => a.local_date)") or []
+        today_rows = [d for d in days if d == after["today"]]
+        older_rows = [d for d in days if d == before["today"]]
+        ok_date = bool(today_rows) and bool(older_rows) and after["today"] != before["today"]
+        if ok_date:
+            print(f"  ok  an answer keeps the local date it was committed on "
+                  f"({len(today_rows)} on {after['today']}, {len(older_rows)} still on {before['today']})")
+        else:
+            failures.append(
+                "an answer did not keep the local date it was committed on: "
+                f"days={sorted(set(days))} page day={after['today']}")
+
     finally:
         try:
             proc.terminate()
