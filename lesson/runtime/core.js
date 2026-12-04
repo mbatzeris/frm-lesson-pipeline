@@ -478,19 +478,37 @@
   function pickReviewItems(objective, items, attempts, today, limit) {
     const missing = missingSubskills(objective, attempts);
     const latest = {};
-    (attempts || []).forEach((a) => { if (a.superseded !== true) latest[a.question_id] = a; });
-    const pool = (items || []).filter((i) => i.objective === objective.id);
+    (attempts || []).forEach((a) => { if (a.superseded !== true && a.question_id) latest[a.question_id] = a; });
+    // An application objective awards its credit through application items: a plain
+    // recall item tagged with the subskill cannot close that gap, however often it is
+    // queued. Where the pack marks an item as applied, only those count.
+    const eligible = (items || []).filter((i) => i.objective === objective.id)
+      .filter((i) => !objective.application || i.applied === true);
+    const pool = eligible.length ? eligible : (items || []).filter((i) => i.objective === objective.id);
+    const covered = [];
     const rank = (it) => {
       const skills = Array.isArray(it.subskills) ? it.subskills : [];
+      const fresh = skills.some((x) => missing.indexOf(x) !== -1 && covered.indexOf(x) === -1) ? 0 : 1;
       const covers = skills.some((x) => missing.indexOf(x) !== -1) ? 0 : 1;
       const seen = latest[it.id] ? 1 : 0;
       const review = it.variant === "review" ? 0 : 1;
       const todayHit = latest[it.id] && latest[it.id].local_date === today ? 1 : 0;
-      return covers * 100 + seen * 10 + review * 2 + todayHit;
+      return fresh * 1000 + covers * 100 + seen * 10 + review * 2 + todayHit;
     };
-    const ranked = pool.slice().sort((a, b) => rank(a) - rank(b));
     const out = [];
-    ranked.forEach((it) => { if (out.length < (limit || 2) && out.indexOf(it) === -1) out.push(it); });
+    const take = limit || 2;
+    // Greedy, one slot at a time: after a pick, the subskill it covers is spoken for, so
+    // the next slot goes to an item that closes a different gap rather than a second
+    // question on the same subskill.
+    while (out.length < take) {
+      const ranked = pool.filter((it) => out.indexOf(it) === -1).sort((a, b) => rank(a) - rank(b));
+      if (!ranked.length) break;
+      const pick = ranked[0];
+      out.push(pick);
+      (Array.isArray(pick.subskills) ? pick.subskills : []).forEach((s) => {
+        if (missing.indexOf(s) !== -1 && covered.indexOf(s) === -1) covered.push(s);
+      });
+    }
     return out;
   }
 

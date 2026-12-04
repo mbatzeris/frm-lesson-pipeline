@@ -164,6 +164,59 @@ def main():
         elif counts["Demonstrated"] < 1:
             failures.append("a perfect drill demonstrated no objective at all")
 
+        # --- the review queue spends its slots on credit the learner still needs: a distinct
+        # missing subskill, and an item that can actually earn it (application objectives only
+        # award credit through application items). Computed from the pack, not from fixed ids.
+        queue = b.ev(page, """(() => {
+          const out = [];
+          LESSON.pack.objectives.forEach(function (o) {
+            if (!o.application) return;
+            const items = LESSON.pack.items.filter(i => i.objective === o.id);
+            const sids = (o.subskills || []).map(s => s.id);
+            if (sids.length < 2) return;
+            const seedFor = function (keep) {
+              return sids.slice(0, keep).map(function (sid, n) {
+                const it = items.find(i => i.applied === true && (i.subskills || []).indexOf(sid) !== -1);
+                return it ? {attempt_id: "seed-" + sid, question_id: it.id, objective_id: o.id,
+                  subskills: [sid], correct: true, mode: "practice", fresh: true, applied: true,
+                  case_id: "seed-case-" + n, local_date: "2026-12-01",
+                  ts: "2026-12-01T09:0" + n + ":00.000Z"} : null;
+              }).filter(Boolean);
+            };
+            const pick = function (rows) {
+              return FRMCore.pickReviewItems(o, LESSON.pack.items, rows, "2026-12-02", 2);
+            };
+            const none = pick([]);
+            const one = pick(seedFor(sids.length - 1));
+            const gap = sids.slice(sids.length - 1);
+            out.push({
+              objective: o.id, missing: FRMCore.missingSubskills(o, []),
+              none: none.map(i => ({id: i.id, applied: !!i.applied, skills: i.subskills || []})),
+              one: one.map(i => ({id: i.id, applied: !!i.applied, skills: i.subskills || []})),
+              gap: gap
+            });
+          });
+          return out;
+        })()""") or []
+        for row in queue:
+            picked = row["none"][:2]
+            covered = {s for it in picked for s in it["skills"] if s in row["missing"]}
+            if len(row["missing"]) >= 2 and len(covered) < min(2, len(picked)):
+                failures.append(
+                    f"{row['objective']}: the queue repeated a subskill — picked {[i['id'] for i in picked]}")
+            late = row["one"]
+            if any(not i["applied"] for i in late):
+                failures.append(
+                    f"{row['objective']}: queued an item that cannot earn application credit — {[i['id'] for i in late]}")
+            if late and not any(set(i["skills"]) & set(row["gap"]) for i in late):
+                failures.append(
+                    f"{row['objective']}: the queue ignores the subskill still missing ({row['gap']}) — "
+                    f"{[i['id'] for i in late]}")
+        if queue:
+            print(f"  review queue checked on {len(queue)} application objective(s)")
+        else:
+            print("  N/A  review queue: this pack has no application objective with two subskills")
+
         acts = b.ev(page, """Array.from(document.querySelectorAll("#s-mastery button")).map(x => x.textContent)""")
         if T.BIND.get("apply") and not any("dispute" in a.lower() for a in acts):
             failures.append(f"pack has an Apply stage but Mastery offers no dispute: {acts}")
